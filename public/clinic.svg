@@ -1,0 +1,20 @@
+<svg viewBox="0 0 520 280" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<g id="tree"><ellipse cy="-46" rx="22" ry="46" fill="#65b9a7"/><path d="M0 12V-64m0 48-11-19m11 3 10-19" stroke="#257767" stroke-width="3" fill="none"/></g>
+<g id="window"><rect width="40" height="45" rx="3" fill="#509990"/><path fill="#72bfb2" d="M0 40V0h40z"/><path stroke="#eafbf7" stroke-width="3" d="M20 0v45"/></g>
+</defs>
+<circle cx="381" cy="97" r="66" fill="#fff3c9"/>
+<path fill="#ffffffaa" d="M34 78q9-22 32-17c8-36 56-43 72-4q30-6 35 21zm335 27q5-16 22-12c7-30 48-29 56-3q24-8 34 15z"/>
+<path d="M0 191Q92 102 195 171T414 165Q482 137 520 162V260H0" fill="#95d3c5"/>
+<use href="#tree" x="63" y="235"/><use href="#tree" transform="translate(443 234) scale(1.25)"/>
+<path fill="#f7fffc" d="M100 120h320v128H100z"/><path fill="#acdace" d="M389 120h31v128h-31z"/>
+<rect x="91" y="112" width="337" height="12" rx="4" fill="#247b74"/>
+<use href="#window" x="126" y="147"/><use href="#window" x="330" y="147"/><use href="#window" x="126" y="200"/><use href="#window" x="330" y="200"/>
+<rect x="190" y="54" width="119" height="194" fill="#fff"/><rect x="309" y="54" width="14" height="194" fill="#cee9e2"/>
+<rect x="181" y="45" width="150" height="12" rx="4" fill="#19665f"/>
+<path fill="#0f867d" d="M239 76h21v18h18v21h-18v18h-21v-18h-18V94h18z"/>
+<path fill="#286962" d="M214 174h72v74h-72z"/><path stroke="#def4ec" stroke-width="3" d="M250 175v74"/><path fill="#418d85" d="M214 174h72l-72 59z"/>
+<rect x="181" y="157" width="145" height="17" rx="5" fill="#168a7e"/>
+<path fill="#408f7b" d="M0 253v-35q36-28 71 2 15-23 46-1 41-5 53 34zm345 0q5-40 44-30 20-38 56-16 57-33 75 9v37z"/>
+<path fill="#9bd6c7" d="M0 253h520v27H0z"/><path fill="#eafaf5" d="M193 248h119l36 32H153z"/>
+</svg>

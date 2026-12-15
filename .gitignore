@@ -16,3 +16,6 @@ release/
 /backups/
 /attachments/
 /patient-data/
+
+/build/
+*.tsbuildinfo

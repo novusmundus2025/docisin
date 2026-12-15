@@ -1,6 +1,6 @@
 # DocIsIn — offline clinic plan
 
-Draft for outpatient clinics in the Philippines. One Windows installer supports standalone, host and client modes.
+Draft for outpatient clinics in the Philippines. Separate Windows and macOS packages share one Electron codebase. Standalone mode comes first. Host and client modes are planned.
 
 ## A day in the clinic
 
@@ -27,7 +27,7 @@ If the doctor requests a return in 14 days, show the calculated date for confirm
 
 Recalculate due lists on opening, date change and edits. Staff can print a daily call list and log manual contact. No automatic remote reminders. Track pending lab results and referrals separately with an owner, due date, review and communication status.
 
-## Windows installation and operation
+## Windows and macOS installation and operation
 
 - Use Electron with bundled Node.js and Chromium, React, TypeScript, Tailwind CSS, shadcn/ui, embedded SQLite and managed local attachments. Package all runtime components, templates, icons, fonts and help in a signed offline installer. Keep patient data separate from installed binaries.
 - If several PCs need shared access, use one clinic host running a local service and database over the clinic network. Clients depend on the host. Plan downtime procedures and show a clear disconnected state. Avoid independent copies and shared database files.
@@ -45,7 +45,7 @@ Recalculate due lists on opening, date change and edits. Staff can print a daily
 
 ## Pilot acceptance checks
 
-- On a clean supported Windows PC with networking disabled, install from local media, set up accounts, restart, register a walk-in, book an appointment, document both visits and print locally.
+- On both a clean Windows PC and a clean Mac with networking disabled, install from local media, set up accounts, restart, register a walk-in, book an appointment, document both visits and print locally.
 - Verify duplicate warnings, schedule conflicts, draft recovery after an interruption and restricted access for reception.
 - Test a follow-up left unbooked, booked late, missed, rebooked and completed. Verify no duplicate or silently closed tasks.
 - Restore onto another offline PC and compare patient history, attachments, signed notes, outstanding tasks and access permissions. Apply an offline update and repeat the checks.
