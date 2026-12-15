@@ -39,7 +39,10 @@ else
         { urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
         (_, cb) => cb({ cancel: true }),
       );
+      const icon = join(__dirname, "../dist/docisin.png");
+      if (!app.isPackaged) app.dock?.setIcon(icon);
       const win = new BrowserWindow({
+        icon,
         width: 1160,
         height: 800,
         minWidth: 880,

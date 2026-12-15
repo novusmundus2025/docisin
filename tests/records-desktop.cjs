@@ -32,6 +32,93 @@ async function run() {
       await fill("username", "lara");
       await fill("password", "fictional test password");
       await click("Sign in");
+      const assert = require("node:assert/strict");
+      await click("Branding");
+      await fill("address", "123 Sample Street, Manila");
+      await fill("contact", "(02) 0000 0000");
+      await fill("qualification", "MD");
+      await fill("prc", "SAMPLE");
+      await fill("specialty", "Family Medicine");
+      const art = await w.evaluate(() =>
+        ["SFC", "SAMPLE"].map((text, i) => {
+          const c = document.createElement("canvas");
+          c.width = c.height = 240;
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = ctx.strokeStyle = i ? "#305896" : "#086962";
+          ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.arc(120, 120, 110, 0, 2 * Math.PI);
+          ctx.stroke();
+          ctx.textAlign = "center";
+          ctx.font = "bold 38px Arial";
+          ctx.fillText(text, 120, 151);
+          ctx.font = "bold 68px Arial";
+          ctx.fillText("+", 120, 95);
+          if (i) {
+            ctx.font = "18px Arial";
+            ctx.fillText("CLINIC SEAL", 120, 183);
+          }
+          return c.toDataURL().split(",")[1];
+        }),
+      );
+      for (const [i, label] of ["logo", "stamp"].entries()) {
+        await w
+          .locator(".upload-row input")
+          .nth(i)
+          .setInputFiles({
+            name: label + ".png",
+            mimeType: "image/png",
+            buffer: Buffer.from(art[i], "base64"),
+          });
+        await wait("Remove " + label);
+      }
+      for (const type of [
+        "Payment receipt",
+        "Prescription",
+        "Certificate",
+        "Statement",
+      ]) {
+        await w.getByLabel("Document type").selectOption(type);
+        await w.getByLabel("Show stamp").check();
+      }
+      await click("Apply artwork to all documents");
+      await click("Save branding");
+      await wait("Branding saved.");
+      await shot("branding");
+      await click("Schedule");
+      await w.evaluate(() => {
+        window.print = () => (window.printed = true);
+      });
+      const preview = async (name) => {
+        await w.locator(".print-page").waitFor();
+        await w.evaluate(() => (window.printed = false));
+        await click("Print");
+        await w.waitForFunction(() => window.printed === true);
+        assert.ok(
+          await w
+            .locator(".ink-space")
+            .evaluate(
+              (el) =>
+                el.childNodes.length === 0 &&
+                el.getBoundingClientRect().height >= 80,
+            ),
+        );
+        assert.equal(await w.locator(".sign-block img").count(), 1);
+        assert.equal(await w.locator(".letterhead img").count(), 1);
+        const pdf = await app.evaluate(async ({ BrowserWindow }) =>
+          (
+            await BrowserWindow.getAllWindows()[0].webContents.printToPDF({
+              preferCSSPageSize: true,
+              pageSize: "A4",
+            })
+          ).toString("base64"),
+        );
+        fs.writeFileSync(
+          "build/branded-" + name + ".pdf",
+          Buffer.from(pdf, "base64"),
+        );
+        await click("Back to chart");
+      };
       await click("New patient");
       await fill("firstName", "Sample");
       await fill("familyName", "Patient");
@@ -56,7 +143,10 @@ async function run() {
       await click("Save draft");
       await w.getByRole("button", { name: /Consult ·/ }).click();
       await click("Sign and finish visit");
-      await wait("Example assessment");
+      await w
+        .locator("article .entry")
+        .filter({ hasText: "Example assessment" })
+        .waitFor();
       await shot("timeline");
       await click("Prescription");
       for (const n of [
@@ -68,9 +158,26 @@ async function run() {
         "Duration",
         "Instructions",
       ])
-        await fill(n, "Sample only");
+        await fill(
+          n,
+          {
+            Medication: "Demo medicine (fictional)",
+            Strength: "XX mg",
+            Dose: "X tablet(s)",
+            Route: "Oral",
+            Frequency: "X times daily",
+            Duration: "X days",
+            Instructions: "Preview only. Do not dispense or use.",
+          }[n],
+        );
       await click("Save");
       await wait("Prescription #3 · Visit #1");
+      await w
+        .locator("article")
+        .filter({ hasText: "Prescription #3" })
+        .getByRole("button", { name: "Print", exact: true })
+        .click();
+      await preview("prescription");
       await click("Follow-ups");
       await click("Book");
       await fill("time", "09:00");
@@ -86,6 +193,14 @@ async function run() {
       await shot("followups");
       await click("Billing");
       await click("Account");
+      await w
+        .locator("nav [aria-current=page]")
+        .filter({ hasText: "Billing" })
+        .waitFor();
+      await click("Charge");
+      await w.getByRole("dialog", { name: "Charge" }).waitFor();
+      await w.keyboard.press("Escape");
+      await w.getByRole("dialog").waitFor({ state: "hidden" });
       await click("Charge");
       await fill("amount", "500");
       await fill("description", "Sample consultation");
@@ -96,6 +211,13 @@ async function run() {
       await click("Save");
       await wait("₱300.00");
       await shot("billing");
+      await click("Receipt");
+      await preview("receipt");
+      await click("Receipt");
+      await wait("Reprint");
+      await click("Back to chart");
+      await click("Statement");
+      await preview("statement");
       await click("Patients");
       await click("Open chart");
       await w
@@ -118,11 +240,20 @@ async function run() {
       await click("Patients");
       await click("Open chart");
       await click("Certificate");
-      await fill("Purpose", "Sample");
-      await fill("Statement", "Example");
+      await fill("Purpose", "Work attendance documentation");
+      await fill(
+        "Statement",
+        "Sample statement for demonstration only. This preview does not certify attendance or fitness for work.",
+      );
       await w.check("[name=bill]");
       await click("Save");
       await wait("Billed");
+      await w
+        .locator("article")
+        .filter({ hasText: "Certificate #" })
+        .getByRole("button", { name: "Print", exact: true })
+        .click();
+      await preview("certificate");
       await click("Reports");
       await click("Generate report");
       await wait("₱650.00");

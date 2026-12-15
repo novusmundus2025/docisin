@@ -1,6 +1,10 @@
 package com.docisin.tablet.preview;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.print.PrintManager;
+import android.print.PrintAttributes;
 import android.os.Bundle;
 import android.util.AtomicFile;
 import android.util.Base64;
@@ -18,6 +22,49 @@ import javax.crypto.spec.*;
 
 public final class ClinicActivity extends Activity {
     private WebView view;
+    private WebView printView;
+    private volatile ValueCallback<Uri[]> picker;
+    private static final int PICK_ART = 41;
+
+    public final class ClinicPrinter {
+        @JavascriptInterface public boolean choosingImage() { return picker != null; }
+        @JavascriptInterface public void print(String html, String size) {
+            if (html == null || html.length() > 6000000) return;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (printView != null) printView.destroy();
+                WebView page = new WebView(ClinicActivity.this);
+                printView = page;
+                WebSettings options = page.getSettings();
+                options.setAllowFileAccess(false);
+                options.setAllowContentAccess(false);
+                options.setBlockNetworkLoads(true);
+                options.setJavaScriptEnabled(false);
+                options.setCacheMode(WebSettings.LOAD_NO_CACHE);
+                page.setWebViewClient(new WebViewClient(){
+                    @Override public void onPageFinished(WebView loaded,String url){
+                        if (loaded != printView || isFinishing() || isDestroyed()) return;
+                        loaded.setWebViewClient(new WebViewClient());
+                        PrintManager printer=(PrintManager)getSystemService(PRINT_SERVICE);
+                        PrintAttributes.Builder settings=new PrintAttributes.Builder();
+                        if ("A4".equals(size)) settings.setMediaSize(PrintAttributes.MediaSize.ISO_A4);
+                        if ("A5".equals(size)) settings.setMediaSize(PrintAttributes.MediaSize.ISO_A5);
+                        if(printer!=null) printer.print("Clinic document",loaded.createPrintDocumentAdapter("Clinic document"),settings.build());
+                    }
+                });
+                page.loadDataWithBaseURL(null,html,"text/html","UTF-8",null);
+            });
+        }
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=PICK_ART || picker==null)return;
+        Uri uri=result==RESULT_OK && data!=null ? data.getData():null;
+        ValueCallback<Uri[]> pending=picker;
+        picker=null;
+        boolean valid=uri!=null && "content".equals(uri.getScheme()) && checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        pending.onReceiveValue(valid?new Uri[]{uri}:null);
+    }
     private static final String ORIGIN = "https://appassets.androidplatform.net/";
 
     @Override public void onCreate(Bundle state) {
@@ -59,10 +106,27 @@ public final class ClinicActivity extends Activity {
                 return new WebResourceResponse("text/plain","UTF-8",404,"Not found",null,new ByteArrayInputStream(new byte[0]));
             }
         });
+        view.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> callback,FileChooserParams params){
+                if(picker!=null || !Arrays.asList(params.getAcceptTypes()).contains("image/png") ||
+                   !Arrays.asList(params.getAcceptTypes()).contains("image/jpeg") || params.getAcceptTypes().length!=2) return false;
+                Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("image/*").putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/png","image/jpeg"})
+                    .putExtra(Intent.EXTRA_LOCAL_ONLY,true);
+                picker=callback;
+                try { startActivityForResult(intent,PICK_ART); }
+                catch(android.content.ActivityNotFoundException e){picker=null;callback.onReceiveValue(null);}
+                return true;
+            }
+        });
+        view.addJavascriptInterface(new ClinicPrinter(),"ClinicPrinter");
         view.addJavascriptInterface(new Vault(new File(getNoBackupFilesDir(),"clinic.bin")), "Vault");
         view.loadUrl(ORIGIN+"index.html");
     }
     @Override protected void onDestroy() {
+        if(picker!=null){picker.onReceiveValue(null);picker=null;}
+        if(printView!=null)printView.destroy();
+        view.removeJavascriptInterface("ClinicPrinter");
         view.removeJavascriptInterface("Vault");
         view.destroy();
         super.onDestroy();

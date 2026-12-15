@@ -1,0 +1,369 @@
+.branding-grid {
+  display: grid;
+  grid-template-columns: minmax(315px, 0.85fr) minmax(360px, 1.15fr);
+  gap: 16px;
+  align-items: start;
+}
+.brand-editor {
+  width: 100%;
+  min-width: 0;
+}
+.brand-preview {
+  position: sticky;
+  top: 12px;
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+}
+.brand-preview > p,
+.brand-editor article > p,
+.print-screen > p {
+  font-size: 13px;
+  margin: 12px auto;
+}
+.upload-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: end;
+}
+.upload-row label {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.upload-row input {
+  padding: 8px;
+  font-size: 13px;
+  height: auto;
+}
+.upload-row img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+.brand-save {
+  position: static;
+  padding: 12px;
+  background: white;
+  border: 1px solid #dfe8ea;
+  border-radius: 12px;
+}
+.brand-save button {
+  width: 100%;
+}
+.proof {
+  margin-top: 14px;
+  background: #e8eeef;
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 16px;
+}
+.gray {
+  filter: grayscale(1);
+}
+.print-screen {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 22px;
+}
+.print-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.paper {
+  width: min(100%, 210mm);
+  margin: auto;
+  background: #fff;
+  color: #152f39;
+  padding: 7%;
+  font:
+    14px/1.48 Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  box-shadow: 0 2px 10px #143b4412;
+  border-radius: 5px;
+}
+.paper[data-paper="A5"] {
+  max-width: 148mm;
+}
+.letterhead {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-bottom: 2px solid #14655f;
+  padding-bottom: 16px;
+  color: #334f56;
+  font-size: 0.9em;
+}
+.letterhead strong {
+  font-size: 1.55em;
+  color: #105950;
+  line-height: 1.2;
+}
+.letterhead[data-position="Right"] {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+}
+.letterhead[data-position="Center"] {
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+.letterhead img {
+  width: 20%;
+  max-width: 22mm;
+  max-height: 23mm;
+  object-fit: contain;
+}
+.letterhead img[data-size="Small"] {
+  max-width: 14mm;
+  width: 14%;
+}
+.letterhead img[data-size="Large"] {
+  max-width: 31mm;
+  width: 29%;
+  max-height: 30mm;
+}
+.paper-meta,
+.paper-row,
+.paper-total,
+.paper-person {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  justify-content: space-between;
+}
+.paper-meta {
+  margin: 18px 0 8px;
+}
+.paper-meta b {
+  font-size: 1.32em;
+}
+.paper-meta span,
+.paper-person {
+  font-size: 0.9em;
+  color: #405960;
+}
+.paper-person {
+  padding-bottom: 14px;
+  border-bottom: 1px solid #abc1bf;
+}
+.paper-person strong {
+  font-size: 1.18em;
+  color: #152f39;
+}
+.paper-body {
+  position: relative;
+  isolation: isolate;
+  min-height: 38mm;
+  padding: 18px 0;
+}
+.watermark {
+  position: absolute;
+  left: 25%;
+  width: 50%;
+  top: 8%;
+  height: 84%;
+  object-fit: contain;
+  opacity: 0.075;
+  z-index: -1;
+}
+.paper-total {
+  font-size: 1.2em;
+  padding: 9px 0;
+  border-bottom: 1px solid #abc1bf;
+  margin-bottom: 10px;
+}
+.paper-row,
+.paper-field {
+  margin-bottom: 9px;
+}
+.paper table {
+  width: 100%;
+  font-size: 0.9em;
+  border-collapse: collapse;
+  text-align: left;
+}
+.paper td,
+.paper th {
+  padding: 7px 2px;
+  border-bottom: 1px solid #d3dedd;
+}
+.paper td:last-child,
+.paper th:last-child {
+  text-align: right;
+}
+.paper tr,
+.paper-total,
+.paper-row,
+.paper-end,
+.sign-block,
+.letterhead,
+.paper-person,
+.paper-meta {
+  break-inside: avoid;
+}
+.rx {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 1.2em;
+}
+.rx span {
+  font:
+    2.2em Georgia,
+    serif;
+}
+.rx-directions,
+.purpose {
+  margin: 12px 0;
+  font-weight: bold;
+}
+.attestation {
+  font:
+    1.1em/1.8 Georgia,
+    serif;
+  white-space: pre-wrap;
+}
+.sign-block {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8%;
+  margin: 16px 0 24px;
+}
+.sign-block img {
+  width: 27%;
+  max-width: 32mm;
+  max-height: 29mm;
+  object-fit: contain;
+}
+.sign-block[data-side="Right"]:has(img) {
+  flex-direction: row-reverse;
+}
+.sign-block[data-side="Right"]:has(img) .signer {
+  margin-left: 0;
+  margin-right: auto;
+}
+.signer {
+  width: min(65%, 78mm);
+  margin-left: auto;
+  text-align: center;
+  font-size: 0.92em;
+}
+.ink-space {
+  height: 22mm;
+  border-bottom: 1px solid #203e44;
+  background: white;
+}
+.sign-label {
+  font-size: 0.87em;
+  margin: 4px auto;
+}
+.paper-end {
+  text-align: center;
+  font-size: 0.8em;
+  border-top: 1px solid #abc1bf;
+  padding-top: 10px;
+}
+.paper-end > * {
+  display: block;
+  margin-top: 4px;
+}
+.paper[data-paper$="mm"] {
+  max-width: 80mm;
+  padding: 3mm;
+  font-size: 12px;
+  color: #111;
+}
+.paper[data-paper="58 mm"] {
+  max-width: 58mm;
+  font-size: 11px;
+}
+.paper[data-paper$="mm"] .letterhead {
+  gap: 5px;
+}
+.paper[data-paper$="mm"] .sign-block {
+  display: block;
+}
+.paper[data-paper$="mm"] .signer {
+  width: 100%;
+}
+.paper[data-paper$="mm"] .paper-body {
+  min-height: 0;
+}
+.paper[data-paper$="mm"] .sign-block img {
+  display: block;
+  margin: auto;
+}
+.proof .paper {
+  font-size: 12px;
+  padding: 5%;
+}
+@media (max-width: 1000px) {
+  .branding-grid {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .brand-preview {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+  .brand-save {
+    position: static;
+  }
+  .brand-editor {
+    display: contents;
+  }
+  .brand-save {
+    order: 2;
+  }
+  .print-screen {
+    padding: 12px;
+  }
+}
+@media print {
+  @page clinicA4 {
+    size: A4;
+    margin: 16mm;
+  }
+  @page clinicA5 {
+    size: A5;
+    margin: 11mm;
+  }
+  .print-page .paper[data-paper="A4"] {
+    page: clinicA4;
+  }
+  .print-page .paper[data-paper="A5"] {
+    page: clinicA5;
+  }
+  body:has(.print-page) {
+    background: white;
+  }
+  .print-screen {
+    padding: 0;
+    margin: 0;
+    max-width: none;
+  }
+  .print-screen > :not(.print-page) {
+    display: none !important;
+  }
+  .print-page .paper {
+    padding: 0;
+    box-shadow: none;
+    color: #111;
+    max-width: 100%;
+  }
+  .print-page .paper[data-paper="80 mm"] {
+    max-width: 72mm;
+  }
+  .print-page .paper[data-paper="58 mm"] {
+    max-width: 48mm;
+  }
+}

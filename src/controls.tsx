@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { Activity, Eye, EyeOff } from "lucide-react";
+import {
+  Activity,
+  Eye,
+  EyeOff,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+} from "lucide-react";
 export const localDate = (date = new Date()) =>
   new Date(date.getTime() - date.getTimezoneOffset() * 60000)
     .toISOString()
@@ -109,5 +117,94 @@ export function Password({ title = "Password", confirm = true }) {
         </label>
       )}
     </>
+  );
+}
+
+const dateFormat = new Intl.DateTimeFormat("en-PH", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+const timeFormat = new Intl.DateTimeFormat("en-PH", {
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: true,
+});
+export function displayDate(value?: string) {
+  if (!value) return "—";
+  const d = new Date(value + "T12:00:00");
+  return Number.isNaN(d.valueOf()) ? value : dateFormat.format(d);
+}
+export function displayTimestamp(value: string) {
+  const d = new Date(
+    value.endsWith("Z") ? value : value.replace(" ", "T") + "Z",
+  );
+  return dateFormat.format(d) + " · " + timeFormat.format(d);
+}
+export function Pager({
+  page,
+  pages,
+  total,
+  first,
+  count,
+  unit,
+  busy,
+  onPage,
+}: {
+  page: number;
+  pages: number;
+  total: number;
+  first: number;
+  count: number;
+  unit: string;
+  busy: boolean;
+  onPage: (n: number) => void;
+}) {
+  return (
+    <div className="audit-pager">
+      <span aria-live="polite">
+        {total
+          ? `${first + 1}–${first + count} of ${total.toLocaleString()} ${unit}`
+          : `0 ${unit}`}
+      </span>
+      <div className="row">
+        <button
+          className="plain"
+          disabled={busy || page === 1}
+          aria-label="First page"
+          onClick={() => onPage(1)}
+        >
+          <ChevronsLeft />
+        </button>
+        <button
+          className="plain"
+          disabled={busy || page === 1}
+          aria-label="Previous page"
+          onClick={() => onPage(page - 1)}
+        >
+          <ChevronLeft />
+        </button>
+        <strong>
+          Page {page} of {pages}
+        </strong>
+        <button
+          className="plain"
+          disabled={busy || page === pages}
+          aria-label="Next page"
+          onClick={() => onPage(page + 1)}
+        >
+          <ChevronRight />
+        </button>
+        <button
+          className="plain"
+          disabled={busy || page === pages}
+          aria-label="Last page"
+          onClick={() => onPage(pages)}
+        >
+          <ChevronsRight />
+        </button>
+      </div>
+    </div>
   );
 }

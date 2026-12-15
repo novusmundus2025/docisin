@@ -12,7 +12,7 @@ import {
   pesos,
   code,
 } from "./shared";
-import { localDate } from "./controls";
+import { localDate, displayDate, displayTimestamp, Pager } from "./controls";
 export type Actions = {
   s: State;
   busy: boolean;
@@ -229,11 +229,7 @@ export function Stock({ s, busy, send }: Actions) {
           </button>
         )}
       </header>
-      {result && (
-        <p className="notice" role="status">
-          {result}
-        </p>
-      )}
+      {result && <p role="status">{result}</p>}
       {mode && (
         <article>
           <header>
@@ -351,7 +347,8 @@ export function Stock({ s, busy, send }: Actions) {
                   {l.name} · {l.remaining} {l.unit}
                 </b>
                 <p>
-                  Lot #{l.id} {l.batch} {l.expiry && " · Expires " + l.expiry}{" "}
+                  Lot #{l.id} {l.batch}{" "}
+                  {l.expiry && " · Expires " + displayDate(l.expiry)}{" "}
                   {expired && " · Expired"}
                 </p>
                 <p>
@@ -612,10 +609,11 @@ export function Reports({ s, send, busy }: Actions) {
             <header>
               <div>
                 <h3>
-                  {from} – {to}
+                  {displayDate(from)}
+                  {from !== to && " – " + displayDate(to)}
                 </h3>
                 <p>
-                  {s.user?.name} · {new Date(r.generated).toLocaleString()}
+                  {s.user?.name} · {displayTimestamp(r.generated)}
                 </p>
               </div>
               {!window.tablet && (
@@ -667,7 +665,7 @@ export function Reports({ s, send, busy }: Actions) {
               payments use their recording dates. A prescription is counted once
               per saved entry. It does not count as a sale.
             </p>
-            <div className="audit-log">
+            <div className="audit-log" id="report-table">
               <table>
                 <thead>
                   <tr>
@@ -695,15 +693,21 @@ export function Reports({ s, send, busy }: Actions) {
               </table>
             </div>
             {pages > 1 && (
-              <div className="row report-controls">
-                <button disabled={page <= 1} onClick={() => turn(page - 1)}>
-                  Previous
-                </button>
-                Page {page} of {pages}
-                <button disabled={page >= pages} onClick={() => turn(page + 1)}>
-                  Next
-                </button>
-              </div>
+              <Pager
+                page={page}
+                pages={pages}
+                total={r.rows.length}
+                first={(page - 1) * 25}
+                count={Math.min(25, r.rows.length - (page - 1) * 25)}
+                unit="rows"
+                busy={busy}
+                onPage={(n) => {
+                  turn(n);
+                  document
+                    .getElementById("report-table")
+                    ?.scrollIntoView({ block: "start" });
+                }}
+              />
             )}
           </>
         )}

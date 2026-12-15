@@ -27,10 +27,19 @@ async function boot() {
       throw e;
     }
   };
+  let pickerOpened = 0;
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
-      clinic.run({ action: "logout" });
       document.body.hidden = true;
+      pickerOpened = window.ClinicPrinter?.choosingImage() ? Date.now() : 0;
+      if (!pickerOpened) clinic.run({ action: "logout" });
+    } else if (
+      pickerOpened &&
+      Date.now() - pickerOpened < 60000 &&
+      clinic.activity()
+    ) {
+      pickerOpened = 0;
+      document.body.hidden = false;
     } else location.reload();
   });
   await import("../src/ui");

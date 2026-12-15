@@ -24,6 +24,8 @@ export type Visit = {
   status: string;
 };
 export type State = {
+  branding?: Branding;
+  printView?: PrintView;
   business?: Business;
   report?: RangeReport;
   patients?: Patient[];
@@ -214,3 +216,99 @@ export const pesos = (cents: number) =>
   new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(
     cents / 100,
   );
+
+export const documentTypes = [
+  "Payment receipt",
+  "Statement",
+  "Prescription",
+  "Certificate",
+  "Referral",
+  "Clinical note",
+] as const;
+export type DocumentType = (typeof documentTypes)[number];
+export type Credentials = {
+  qualification: string;
+  specialty: string;
+  prc: string;
+  ptr: string;
+};
+export type Branding = {
+  name: string;
+  registered: string;
+  address: string;
+  contact: string;
+  email: string;
+  website: string;
+  header: string;
+  footer: string;
+  logo: string;
+  stamp: string;
+  position: "Left" | "Center" | "Right";
+  size: "Small" | "Medium" | "Large";
+  templates: Record<
+    DocumentType,
+    {
+      logo: boolean;
+      stamp: boolean;
+      stampSide: "Left" | "Right";
+      watermark: boolean;
+      paper: "A4" | "A5" | "80 mm" | "58 mm";
+    }
+  >;
+  doctors: Record<string, Credentials>;
+};
+export const emptyCredentials: Credentials = {
+  qualification: "",
+  specialty: "",
+  prc: "",
+  ptr: "",
+};
+export function defaultBranding(name: string): Branding {
+  return {
+    name,
+    registered: "",
+    address: "",
+    contact: "",
+    email: "",
+    website: "",
+    header: "",
+    footer: "",
+    logo: "",
+    stamp: "",
+    position: "Left",
+    size: "Medium",
+    doctors: {},
+    templates: Object.fromEntries(
+      documentTypes.map((t) => [
+        t,
+        {
+          logo: true,
+          stamp: false,
+          stampSide: "Left",
+          watermark: false,
+          paper: t === "Prescription" ? "A5" : "A4",
+        },
+      ]),
+    ) as Branding["templates"],
+  };
+}
+export type PrintData = {
+  type: DocumentType;
+  id: number;
+  pid: number;
+  patient: string;
+  dob?: string;
+  at: string;
+  author: string;
+  credentials?: Credentials;
+  data?: Record<string, string>;
+  balance?: number;
+  lines?: Pick<Charge, "description" | "at" | "amount">[];
+  visit?: number;
+};
+export type PrintView = {
+  doc: PrintData;
+  brand: Branding;
+  reprint: boolean;
+  request: Command;
+};

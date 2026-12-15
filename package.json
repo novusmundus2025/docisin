@@ -1,6 +1,6 @@
 {
   "name": "docisin",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Offline clinic management for Windows and macOS",
   "author": "DocIsIn",
@@ -26,11 +26,17 @@
       "dist/**/*"
     ],
     "mac": {
-      "category": "public.app-category.medical"
+      "category": "public.app-category.medical",
+      "icon": "icons/docisin.icns"
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "icons/docisin.ico",
+      "uninstallerIcon": "icons/docisin.ico"
+    },
+    "win": {
+      "icon": "icons/docisin.ico"
     }
   },
   "devDependencies": {

@@ -25,6 +25,6 @@ if [[ ! -f "$KEY/preview.p12" ]]; then
   openssl rand -hex 32 > "$KEY/password"
   keytool -genkeypair -keystore "$KEY/preview.p12" -storepass:file "$KEY/password" -keyalg RSA -keysize 3072 -alias preview -validity 3650 -dname "CN=DocIsIn Tablet Preview"
 fi
-APK=release/DocIsIn-Tablet-0.3.0-preview.apk
+APK=release/DocIsIn-Tablet-0.4.0-preview.apk
 "$TOOLS/apksigner" sign --ks "$KEY/preview.p12" --ks-pass "file:$KEY/password" --out "$APK" "$OUT/aligned.apk"
 "$TOOLS/apksigner" verify --verbose "$APK"

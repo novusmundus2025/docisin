@@ -1,4 +1,6 @@
-# DocIsIn 0.3.0
+# DocIsIn 0.4.0
+
+[Install DocIsIn on Windows, Mac or Android](installers/0.4.0/README.md)
 
 Standalone Windows x64 and Apple Silicon macOS clinic preview for the Philippines.
 
@@ -38,4 +40,14 @@ Stock tracking and sales start disabled. Enable stock in Services, receive each 
 
 Both dates are inclusive in the device time zone. Visits use the scheduled day. Entries, stock movements, charges and payments use their recording dates. The Super Admin can enter salaries and expenses on their actual payment dates under Reports. Salary entries record money paid and do not calculate payroll. Doctors can generate activity, billing and collections summaries. Only Super Admin reports include stock costs, salaries and expenses.
 
-Use version 0.3.0 or later to restore new desktop backups. Earlier backups can still be imported at setup.
+Use version 0.4.0 or later to restore new desktop backups. Earlier backups can still be imported at setup.
+
+## Branding and printed documents
+
+A Super Admin opens Branding to set the print name, registered name, contact details, header, footer and each doctor's credentials. Upload a clinic logo and a separate clinic stamp as local PNG or JPEG files up to 5 MB each. Images are resized and stored in SQLite. Never upload a personal signature as artwork. This preview uses fictional data only.
+
+Choose each document type and its paper size. Show stamp is off initially. Apply artwork to all documents copies the logo, seal and watermark options while preserving each paper size. Save branding after checking the sample. Choose matching paper in the printer dialog, particularly for 58 mm or 80 mm rolls.
+
+Use Billing → Account → Receipt beside a payment for the amount received and balance immediately after that payment. Statement shows the ledger. Use Print beside a saved chart entry to preview a prescription, certificate, referral or clinical note. All layouts reserve a blank area for handwriting. Clinical documents use the author's profile, independent of who prints. Receipts show the payment recorder separately. No signature image is collected or generated. These samples do not implement tax invoicing.
+
+The first print request saves the content and letterhead revision, even if the system dialog is canceled. Reprinting retains that reference and shows REPRINT. Each new ledger transaction creates a new statement revision. Older records first printed after upgrading use the settings at first print. Printing and settings changes are logged. Version 0.4.0 desktop backups include these tables.

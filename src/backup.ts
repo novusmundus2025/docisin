@@ -1,3 +1,4 @@
+import { printTables } from "./printing";
 import { businessTables } from "./business";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -22,8 +23,9 @@ const tables = [
   "cancellations",
   "audit",
   ...businessTables,
+  ...printTables,
 ];
-const magic = Buffer.from("DocIsIn-2");
+const magic = Buffer.from("DocIsIn-3");
 function key(password: string, salt: Buffer) {
   if (
     typeof password !== "string" ||
@@ -65,7 +67,8 @@ export function loadBackup(db: DatabaseSync, path: string, password: string) {
   const bytes = readFileSync(path);
   const header = bytes.subarray(0, magic.length);
   const legacy = header.equals(Buffer.from("DocIsIn-1"));
-  if (!legacy && !header.equals(magic)) throw Error("Invalid file");
+  const v2 = header.equals(Buffer.from("DocIsIn-2"));
+  if (!legacy && !v2 && !header.equals(magic)) throw Error("Invalid file");
   const pos = magic.length;
   const cipher = createDecipheriv(
     "aes-256-gcm",
@@ -81,6 +84,7 @@ export function loadBackup(db: DatabaseSync, path: string, password: string) {
     (_, v) => (typeof v?.blob === "string" ? Buffer.from(v.blob, "base64") : v),
   );
   for (const name of tables) {
+    if ((legacy || v2) && printTables.includes(name)) continue;
     if (legacy && businessTables.includes(name) && !Object.hasOwn(data, name))
       continue;
     const columns = db

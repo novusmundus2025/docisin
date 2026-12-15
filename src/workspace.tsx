@@ -1,3 +1,5 @@
+import { BrandingSettings, DocumentPreview } from "./PrintViews";
+import { Stamp } from "lucide-react";
 import {
   Services,
   Stock,
@@ -5,10 +7,10 @@ import {
   ClinicalFee,
   ChargeFields,
 } from "./BusinessViews";
-import { clinicalService } from "./shared";
+import { clinicalService, pesos as money } from "./shared";
 import { SlidersHorizontal, Boxes } from "lucide-react";
 import { AuditLog } from "./AuditLog";
-import { useEffect, useState, FormEvent, useRef } from "react";
+import { useEffect, useLayoutEffect, useState, FormEvent, useRef } from "react";
 import {
   CalendarDays,
   Users,
@@ -37,16 +39,20 @@ import {
   sexOptions,
   roles,
 } from "./shared";
-import { Brand, Identity, NameFields, Password, localDate } from "./controls";
-const money = (n: number) =>
-  new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(
-    n / 100,
-  );
+import {
+  Brand,
+  Identity,
+  NameFields,
+  Password,
+  localDate,
+  displayDate,
+  displayTimestamp,
+} from "./controls";
 function age(d: string) {
   if (!d) return "Birth date missing";
   const today = localDate();
   return (
-    d +
+    displayDate(d) +
     " · Age " +
     (Number(today.slice(0, 4)) -
       Number(d.slice(0, 4)) -
@@ -106,6 +112,13 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
       .join(" ")
       .toLowerCase()
       .includes(q.toLowerCase().replace(/,?\s+/g, " ").trim());
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const el = dialog.current;
+    if (!modal || !el) return;
+    el.showModal();
+    return () => el.close();
+  }, [modal]);
   function nav(key: string) {
     go(key);
     search("");
@@ -244,11 +257,15 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
     ["Reports", ChartColumn, s.staff || doctor],
     ["Inventory", Boxes, s.business?.lots],
     ["Services", SlidersHorizontal, s.staff],
+    ["Branding", Stamp, s.staff],
     ["Staff", Users, s.staff],
     ["Audit", ShieldCheck, s.staff],
   ] as const;
-  const add = (label: string, id = 0) => (
-    <button onClick={() => show(label, id)}>
+  const add = (label: string, id = 0, secondary = false) => (
+    <button
+      className={secondary ? "plain" : ""}
+      onClick={() => show(label, id)}
+    >
       <Plus />
       {label}
     </button>
@@ -258,7 +275,9 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
       <Search size={18} />
       <input
         type="search"
-        placeholder="Search name, patient ID, birth date or mobile"
+        aria-label="Search patients"
+        placeholder="Search patients"
+        title="Search by name, patient ID, birth date or mobile"
         value={query}
         onChange={(e) => search(e.target.value)}
       />
@@ -285,11 +304,12 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                 }
               >
                 {t.due < today && t.status !== "Closed" ? "Overdue · " : ""}
-                {t.due}
+                {displayDate(t.due)}
               </b>
               <p>
                 {t.status}{" "}
-                {t.booking && visits.find((v) => v.id === t.booking)?.day}
+                {t.booking &&
+                  displayDate(visits.find((v) => v.id === t.booking)?.day)}
               </p>
               {t.details}
             </div>
@@ -335,10 +355,10 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
           </div>
         )}
         {list.map((v) => (
-          <div className="line" key={v.id}>
+          <div className="line visit-line" key={v.id}>
             <div>
               {v.time || "Walk-in"}
-              <p>{v.day}</p>
+              <p>{displayDate(v.day)}</p>
             </div>
             <div>
               <button className="link" onClick={() => chart(v.pid)}>
@@ -348,8 +368,8 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                 {code(v.pid)} · {v.doctor}
               </p>
             </div>
-            <em>{v.status}</em>
-            <div className="row">
+            <em data-status={v.status}>{v.status}</em>
+            <div className="row visit-actions">
               {v.status === "Booked" && (
                 <>
                   <button
@@ -360,19 +380,19 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                     Check in
                   </button>
                   <button
-                    className="link"
+                    className="plain"
                     onClick={() => show("Reschedule", v.pid, v.id)}
                   >
                     Reschedule
                   </button>
                   <button
-                    className="link"
+                    className="plain danger"
                     onClick={() => show("Missed", v.pid, v.id)}
                   >
                     Missed
                   </button>
                   <button
-                    className="link"
+                    className="plain danger"
                     onClick={() => show("Cancelled", v.pid, v.id)}
                   >
                     Cancel
@@ -409,17 +429,15 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
       </article>
     );
   }
-  function print(name: string) {
-    if (window.tablet) return null;
+  function print(name: string, source: string, id: number) {
     return (
       <button
         className="plain"
         type="button"
-        onClick={(e) => {
-          const el = e.currentTarget.closest("article")!;
-          el.classList.add("printing");
-          window.print();
-          el.classList.remove("printing");
+        disabled={busy}
+        onClick={async () => {
+          if (await send({ action: "previewDocument", source, pid: p.id, id }))
+            window.scrollTo(0, 0);
         }}
       >
         <Printer />
@@ -427,8 +445,27 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
       </button>
     );
   }
+  if (s.printView) return <DocumentPreview s={s} busy={busy} send={send} />;
   const billing = page === "Billing";
   const chartMode = page === "Chart" && p;
+  const currentPage = chartMode
+    ? section === "Billing" || !s.visits
+      ? "Billing"
+      : "Patients"
+    : page;
+  const visibleItems = items
+    .filter((i) =>
+      section === "Medications"
+        ? i.kind === "Prescription" ||
+          i.kind === "Correction" ||
+          i.data["Current medicines"]
+        : section === "Documents"
+          ? ["Document", "Lab result", "Referral", "Certificate"].includes(
+              i.kind,
+            )
+          : true,
+    )
+    .slice(0, section === "Overview" ? 3 : undefined);
   const patientTabs = [
     "Overview",
     ...(s.items ? ["Timeline", "Medications", "Documents"] : []),
@@ -437,29 +474,26 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
   ];
   return (
     <section className="desk">
-      <nav>
+      <nav aria-label="Clinic navigation">
         <Brand />
-        {tabs.map(
-          ([key, Icon, ok]) =>
-            ok && (
-              <button
-                key={key}
-                className={
-                  (chartMode ? (s.visits ? "Patients" : "Billing") : page) ===
-                  key
-                    ? "active"
-                    : ""
-                }
-                onClick={() => nav(key)}
-              >
-                <Icon />
-                {key}
-                {key === "Follow-ups" && due.length > 0 && (
-                  <b className="danger">{due.length}</b>
-                )}
-              </button>
-            ),
-        )}
+        <div className="nav-items">
+          {tabs.map(
+            ([key, Icon, ok]) =>
+              ok && (
+                <button
+                  key={key}
+                  aria-current={currentPage === key ? "page" : undefined}
+                  onClick={() => nav(key)}
+                >
+                  <Icon />
+                  {key}
+                  {key === "Follow-ups" && due.length > 0 && (
+                    <b className="danger">{due.length}</b>
+                  )}
+                </button>
+              ),
+          )}
+        </div>
         <footer>
           <div>
             <b>{user.name}</b>
@@ -482,7 +516,8 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
             </h2>
             {chartMode && (
               <p>
-                {code(p.id)} · {age(p.dob)} · {p.phone}
+                {code(p.id)} · {age(p.dob)}
+                {p.phone && " · " + p.phone}
               </p>
             )}
           </div>
@@ -497,10 +532,11 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                 )}
               </>
             )}
-            {(page === "Schedule" || page === "Patients") && add("New patient")}
+            {(page === "Schedule" || page === "Patients") &&
+              add("New patient", 0, page === "Schedule" && !!s.doctors?.length)}
             {(page === "Schedule" || chartMode) && !!s.doctors?.length && (
               <>
-                {add("Walk-in", chartMode ? p.id : 0)}
+                {add("Walk-in", chartMode ? p.id : 0, true)}
                 {add("Appointment", chartMode ? p.id : 0)}
               </>
             )}
@@ -509,9 +545,10 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
         {error && !modal && <div role="alert">{error}</div>}
         {page === "Schedule" && (
           <>
-            <div className="row">
+            <div className="row day-picker">
               <button
                 className="plain"
+                aria-label="Previous day"
                 onClick={() => {
                   const d = new Date(day + "T12:00");
                   d.setDate(d.getDate() - 1);
@@ -522,11 +559,13 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
               </button>
               <input
                 type="date"
+                aria-label="Schedule date"
                 value={day}
                 onChange={(e) => e.target.value && date(e.target.value)}
               />
               <button
                 className="plain"
+                aria-label="Next day"
                 onClick={() => {
                   const d = new Date(day + "T12:00");
                   d.setDate(d.getDate() + 1);
@@ -566,7 +605,7 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
               {patients
                 .filter((x) => match(x, query))
                 .map((x) => (
-                  <div className="line" key={x.id}>
+                  <div className="line patient-line" key={x.id}>
                     <div>
                       <button
                         className="link"
@@ -579,7 +618,9 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                       <small>{code(x.id)}</small>
                     </div>
                     <span>{age(x.dob)}</span>
-                    <span>{billing ? money(balance(x.id)) : x.phone}</span>
+                    <span>
+                      {billing ? money(balance(x.id)) : x.phone || "—"}
+                    </span>
                     <button
                       className="plain"
                       onClick={() =>
@@ -606,7 +647,7 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
             <div className="row subtabs">
               {patientTabs.map((k) => (
                 <button
-                  className={section === k ? "" : "plain"}
+                  aria-pressed={section === k}
                   key={k}
                   onClick={() => choose(k)}
                 >
@@ -614,69 +655,15 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                 </button>
               ))}
             </div>
-            {section === "Overview" && (
-              <article>
-                <header>
-                  <h3>Patient information</h3>
-                  {s.visits && (
-                    <button
-                      className="plain"
-                      onClick={() => show("Edit patient", p.id)}
-                    >
-                      Edit patient
-                    </button>
-                  )}
-                </header>
-                <div className="details">
-                  {Object.entries({
-                    "First name": p.firstName,
-                    "Family name": p.familyName,
-                    "Date of birth": p.dob,
-                    ...p.info,
-                  }).map(([k, v]) => (
-                    <div key={k}>
-                      <p>{k}</p>
-                      {v || "—"}
-                    </div>
-                  ))}
-                </div>
-              </article>
-            )}
-            {section === "Visits" && queue(mine)}
-            {section === "Requests" &&
-              taskList(tasks.filter((t) => t.pid === p.id))}
-            {section === "Billing" && (
-              <article>
-                <header>
-                  <div>
-                    <small>OUTSTANDING</small>
-                    <h2>{money(balance(p.id))}</h2>
-                  </div>
-                  <div className="row">
-                    {add("Charge", p.id)}
-                    {balance(p.id) > 0 && add("Payment", p.id)}
-                    {print("Statement")}
-                  </div>
-                </header>
-                {charges
-                  .filter((c) => c.pid === p.id)
-                  .map((c) => (
-                    <div className="line" key={c.id}>
-                      <div>
-                        {c.description}
-                        <p>
-                          #{c.id} · {c.author}
-                        </p>
-                      </div>
-                      <span>{new Date(c.at + "Z").toLocaleString()}</span>
-                      <b>{money(c.amount)}</b>
-                    </div>
-                  ))}
-              </article>
-            )}
-            {s.items && (
-              <>
-                <div className="row tools">
+            {s.items &&
+              ["Overview", "Timeline", "Medications", "Documents"].includes(
+                section,
+              ) && (
+                <div
+                  className="row tools chart-tools"
+                  role="group"
+                  aria-label="Add to chart"
+                >
                   {[
                     "History",
                     "Vitals",
@@ -714,10 +701,75 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                       key={v.id}
                       onClick={() => show("Consultation", p.id, v.id)}
                     >
-                      Consult · {v.day} #{v.id}
+                      Consult · {displayDate(v.day)} #{v.id}
                     </button>
                   ))}
                 </div>
+              )}
+            {section === "Overview" && (
+              <article>
+                <header>
+                  <h3>Patient information</h3>
+                  {s.visits && (
+                    <button
+                      className="plain"
+                      onClick={() => show("Edit patient", p.id)}
+                    >
+                      Edit patient
+                    </button>
+                  )}
+                </header>
+                <div className="details">
+                  {Object.entries({
+                    "First name": p.firstName,
+                    "Family name": p.familyName,
+                    "Date of birth": displayDate(p.dob),
+                    ...p.info,
+                  }).map(([k, v]) => (
+                    <div key={k}>
+                      <p>{k}</p>
+                      {v || "—"}
+                    </div>
+                  ))}
+                </div>
+              </article>
+            )}
+            {section === "Visits" && queue(mine)}
+            {section === "Requests" &&
+              taskList(tasks.filter((t) => t.pid === p.id))}
+            {section === "Billing" && (
+              <article>
+                <header>
+                  <div>
+                    <small>OUTSTANDING</small>
+                    <h2>{money(balance(p.id))}</h2>
+                  </div>
+                  <div className="row">
+                    {add("Charge", p.id, balance(p.id) > 0)}
+                    {balance(p.id) > 0 && add("Payment", p.id)}
+                    {charges.some((c) => c.pid === p.id) &&
+                      print("Statement", "statement", 0)}
+                  </div>
+                </header>
+                {charges
+                  .filter((c) => c.pid === p.id)
+                  .map((c) => (
+                    <div className="line ledger-line" key={c.id}>
+                      <div>
+                        {c.description}
+                        <p>
+                          #{c.id} · {c.author}
+                        </p>
+                      </div>
+                      <span>{displayTimestamp(c.at)}</span>
+                      <b>{money(c.amount)}</b>
+                      {c.amount < 0 && print("Receipt", "receipt", c.id)}
+                    </div>
+                  ))}
+              </article>
+            )}
+            {s.items && (
+              <>
                 {["Timeline", "Medications", "Documents", "Overview"].includes(
                   section,
                 ) && (
@@ -725,92 +777,84 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                     <h3>
                       {section === "Overview" ? "Recent entries" : section}
                     </h3>
-                    {!items.length && <p>No clinical entries yet.</p>}
-                    {items
-                      .filter((i) =>
-                        section === "Medications"
-                          ? i.kind === "Prescription" ||
-                            i.kind === "Correction" ||
-                            i.data["Current medicines"]
-                          : section === "Documents"
-                            ? [
-                                "Document",
-                                "Lab result",
-                                "Referral",
-                                "Certificate",
-                              ].includes(i.kind)
-                            : true,
-                      )
-                      .slice(0, section === "Overview" ? 3 : undefined)
-                      .map((i) => (
-                        <article key={i.id || "d" + i.visit}>
-                          <header>
-                            <div>
-                              <small>
-                                {i.kind} {i.id ? "#" + i.id : ""}{" "}
-                                {i.visit ? " · Visit #" + i.visit : ""}
-                              </small>
-                              <p>
-                                {i.author} ·{" "}
-                                {i.at
-                                  ? new Date(i.at + "Z").toLocaleString()
-                                  : "Saved locally"}
-                              </p>
-                            </div>
-                            <div className="row">
-                              {doctor &&
-                                i.id > 0 &&
-                                clinicalService[i.kind] &&
-                                assigned.some((v) => v.id === i.visit) &&
-                                (charges.some((c) => c.entryId === i.id) ? (
-                                  <small>Billed</small>
-                                ) : (
-                                  <button
-                                    className="plain"
-                                    onClick={() => {
-                                      selectBill(i);
-                                      show("Service fee", p.id);
-                                    }}
-                                  >
-                                    Add fee
-                                  </button>
-                                ))}
-                              {doctor && !!i.id && (
+                    {!visibleItems.length && (
+                      <article className="empty">
+                        <p>
+                          {section === "Medications"
+                            ? "No medications recorded yet."
+                            : section === "Documents"
+                              ? "No documents recorded yet."
+                              : "No clinical entries yet."}
+                        </p>
+                      </article>
+                    )}
+                    {visibleItems.map((i) => (
+                      <article key={i.id || "d" + i.visit}>
+                        <header>
+                          <div>
+                            <small>
+                              {i.kind} {i.id ? "#" + i.id : ""}{" "}
+                              {i.visit ? " · Visit #" + i.visit : ""}
+                            </small>
+                            <p>
+                              {i.author} ·{" "}
+                              {i.at ? displayTimestamp(i.at) : "Saved locally"}
+                            </p>
+                          </div>
+                          <div className="row">
+                            {doctor &&
+                              i.id > 0 &&
+                              clinicalService[i.kind] &&
+                              assigned.some((v) => v.id === i.visit) &&
+                              (charges.some((c) => c.entryId === i.id) ? (
+                                <small>Billed</small>
+                              ) : (
                                 <button
                                   className="plain"
                                   onClick={() => {
-                                    correct(i.id);
-                                    show("Correction", p.id, i.visit || 0);
+                                    selectBill(i);
+                                    show("Service fee", p.id);
                                   }}
                                 >
-                                  Correct
+                                  Add fee
                                 </button>
-                              )}
-                              {!!i.id && print("Print")}
+                              ))}
+                            {doctor && !!i.id && (
+                              <button
+                                className="plain"
+                                onClick={() => {
+                                  correct(i.id);
+                                  show("Correction", p.id, i.visit || 0);
+                                }}
+                              >
+                                Correct
+                              </button>
+                            )}
+                            {!!i.id && print("Print", "entry", i.id)}
+                          </div>
+                        </header>
+                        {Object.entries(i.data)
+                          .filter(([k, v]) => k !== "file" && v)
+                          .map(([k, v]) => (
+                            <div className="entry" key={k}>
+                              <b>{k}</b> {v}
                             </div>
-                          </header>
-                          {Object.entries(i.data)
-                            .filter(([k, v]) => k !== "file" && v)
-                            .map(([k, v]) => (
-                              <div className="entry" key={k}>
-                                <b>{k}</b> {v}
-                              </div>
-                            ))}
-                          {i.data.file && (
-                            <a
-                              href={i.data.file}
-                              download={
-                                "document-" +
-                                i.id +
-                                "." +
-                                i.data.file.split(";")[0].split("/")[1]
-                              }
-                            >
-                              Save attachment
-                            </a>
-                          )}
-                        </article>
-                      ))}
+                          ))}
+                        {i.data.file && (
+                          <a
+                            href={i.data.file}
+                            download={
+                              "document-" +
+                              i.id +
+                              "." +
+                              i.data.file.split(";")[0].split("/")[1]
+                            }
+                          >
+                            Save attachment
+                          </a>
+                        )}
+                      </article>
+                    ))}
                   </>
                 )}
               </>
@@ -822,7 +866,7 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
             <div className="row subtabs">
               {["Active", "Due", "Closed", "All"].map((k) => (
                 <button
-                  className={(filter || "Active") === k ? "" : "plain"}
+                  aria-pressed={(filter || "Active") === k}
                   key={k}
                   onClick={() => filterBy(k)}
                 >
@@ -842,6 +886,9 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
               ),
             )}
           </>
+        )}
+        {page === "Branding" && s.staff && (
+          <BrandingSettings s={s} busy={busy} send={send} />
         )}
         {page === "Staff" && (
           <article>
@@ -909,17 +956,24 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
         <div className="note">Standalone preview · Use fictional data only</div>
       </main>
       {modal && (
-        <div className="overlay">
+        <dialog
+          ref={dialog}
+          className="overlay"
+          aria-labelledby="modal-title"
+          onCancel={(e) => {
+            e.preventDefault();
+            if (!busy) show("");
+          }}
+        >
           <form
             key={modal}
-            role="dialog"
-            aria-modal="true"
+
             onSubmit={submit}
             onInput={autosave}
           >
             <header>
               <div>
-                <h2>
+                <h2 id="modal-title">
                   {modal === "Appointment"
                     ? "New appointment"
                     : modal === "Walk-in"
@@ -928,12 +982,14 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                 </h2>
                 {pid > 0 && (
                   <p>
-                    {patient(pid).name} · {code(pid)} · {patient(pid).dob}
+                    {patient(pid).name} · {code(pid)} ·{" "}
+                    {displayDate(patient(pid).dob)}
                   </p>
                 )}
               </div>
               <button
                 type="button"
+                disabled={busy}
                 className="plain"
                 aria-label="Close"
                 onClick={() => show("")}
@@ -941,317 +997,323 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                 <X />
               </button>
             </header>
-            {modal === "Edit staff name" && (
-              <div className="pair">
-                <NameFields person={s.staff?.find((u) => u.id === staff)} />
-              </div>
-            )}
-            {registration && (
-              <div className="pair">
-                <NameFields person={patient(pid)} />
-                <label>
-                  Date of birth
-                  <input
-                    type="date"
-                    max={today}
-                    required
-                    name="dob"
-                    defaultValue={patient(pid)?.dob}
-                  />
-                </label>
-                {demographics.map((n) => (
-                  <label key={n}>
-                    {n}
-                    {n === "Sex" ? (
-                      <select name="Sex" defaultValue={savedSex}>
-                        <option value="">Select sex</option>
-                        {savedSex && !sexOptions.includes(savedSex) && (
-                          <option value={savedSex}>
-                            {savedSex} (previous entry)
-                          </option>
-                        )}
-                        {sexOptions.map((value) => (
-                          <option key={value} value={value}>
-                            {value}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input name={n} defaultValue={patient(pid)?.info[n]} />
-                    )}
+            <div className="dialog-body">
+              {modal === "Edit staff name" && (
+                <div className="pair">
+                  <NameFields person={s.staff?.find((u) => u.id === staff)} />
+                </div>
+              )}
+              {registration && (
+                <div className="pair">
+                  <NameFields person={patient(pid)} />
+                  <label>
+                    Date of birth
+                    <input
+                      type="date"
+                      max={today}
+                      required
+                      name="dob"
+                      defaultValue={patient(pid)?.dob}
+                    />
                   </label>
-                ))}
-              </div>
-            )}
-            {booking && (
-              <>
-                {!pid && (
-                  <>
-                    <label>
-                      Existing patient
-                      <select
-                        name="pid"
-                        value={existing}
-                        onChange={(e) => selectExisting(e.target.value)}
-                      >
-                        <option value="">Register a new patient</option>
-                        {patients.map((x) => (
-                          <option value={x.id} key={x.id}>
-                            {x.name} · {x.dob} · {code(x.id)}
-                          </option>
-                        ))}
-                      </select>
+                  {demographics.map((n) => (
+                    <label key={n}>
+                      {n}
+                      {n === "Sex" ? (
+                        <select name="Sex" defaultValue={savedSex}>
+                          <option value="">Select sex</option>
+                          {savedSex && !sexOptions.includes(savedSex) && (
+                            <option value={savedSex}>
+                              {savedSex} (previous entry)
+                            </option>
+                          )}
+                          {sexOptions.map((value) => (
+                            <option key={value} value={value}>
+                              {value}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input name={n} defaultValue={patient(pid)?.info[n]} />
+                      )}
                     </label>
-                    {!existing && (
-                      <div className="pair">
-                        <NameFields />
-                      </div>
-                    )}
-                  </>
-                )}
+                  ))}
+                </div>
+              )}
+              {booking && (
+                <>
+                  {!pid && (
+                    <>
+                      <label>
+                        Existing patient
+                        <select
+                          name="pid"
+                          value={existing}
+                          onChange={(e) => selectExisting(e.target.value)}
+                        >
+                          <option value="">Register a new patient</option>
+                          {patients.map((x) => (
+                            <option value={x.id} key={x.id}>
+                              {x.name} · {displayDate(x.dob)} · {code(x.id)}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {!existing && (
+                        <div className="pair">
+                          <NameFields />
+                        </div>
+                      )}
+                    </>
+                  )}
+                  <label>
+                    Doctor
+                    <select
+                      name="doctor"
+                      defaultValue={
+                        visits.find((v) => v.id === (task?.visit || visit))
+                          ?.doctorId
+                      }
+                    >
+                      {s.doctors?.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} (@{d.username})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {modal !== "Walk-in" ? (
+                    <div className="pair">
+                      <label>
+                        Date
+                        <input
+                          type="date"
+                          name="day"
+                          required
+                          defaultValue={
+                            task?.due ||
+                            visits.find((v) => v.id === visit)?.day ||
+                            day
+                          }
+                        />
+                      </label>
+                      <label>
+                        Time
+                        <input type="time" name="time" required />
+                      </label>
+                    </div>
+                  ) : (
+                    <p>Join today's waiting queue.</p>
+                  )}
+                </>
+              )}
+              {modal === "Add staff" && (
+                <>
+                  <div className="pair">
+                    <Identity />
+                  </div>
+                  <div className="row">
+                    {roles.map((r) => (
+                      <label className="check" key={r}>
+                        <input type="checkbox" name="role" value={r} />
+                        {r}
+                      </label>
+                    ))}
+                  </div>
+                </>
+              )}
+              {modal === "Backup" && (
+                <>
+                  <p>
+                    Save an encrypted copy of the entire clinic to a new file.
+                    Keep this passphrase separately. Restore is available during
+                    first setup.
+                  </p>
+                  <Password title="Backup passphrase" />
+                </>
+              )}
+              {["Add staff", "Reset password"].includes(modal) && (
+                <Password title="Temporary password" />
+              )}
+              {(modal === "Charge" || modal === "Service fee") && (
+                <ChargeFields b={s.business!} item={billItem} />
+              )}
+              {modal === "Payment" && (
+                <>
+                  <label>
+                    Amount (₱)
+                    <input
+                      name="amount"
+                      type="number"
+                      min=".01"
+                      step=".01"
+                      required
+                    />
+                  </label>
+                  <label>
+                    Payment method and reference
+                    <input name="description" required />
+                  </label>
+                </>
+              )}
+              {["Missed", "Cancelled"].includes(modal) && (
+                <p>
+                  Mark this booking as {modal.toLowerCase()}? Any linked
+                  follow-up will return to the open list.
+                </p>
+              )}
+              {[
+                "Prescription",
+                "Certificate",
+                "Referral",
+                "Follow-up",
+                "Lab",
+                "Vitals",
+                "Document",
+                "Lab result",
+                "History",
+              ].includes(modal) && (
                 <label>
-                  Doctor
+                  Linked visit
                   <select
-                    name="doctor"
+                    name="visit"
+                    required
                     defaultValue={
-                      visits.find((v) => v.id === (task?.visit || visit))
-                        ?.doctorId
+                      visit ||
+                      (["Certificate", "Prescription"].includes(modal)
+                        ? "standalone"
+                        : "")
                     }
                   >
-                    {s.doctors?.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} (@{d.username})
+                    {["Certificate", "Prescription"].includes(modal) && (
+                      <option value="standalone">
+                        New {modal.toLowerCase()}-only visit today
+                      </option>
+                    )}
+                    {["Vitals", "History", "Document", "Lab result"].includes(
+                      modal,
+                    ) && <option value="0">General patient record</option>}
+                    {(["Vitals", "History", "Document", "Lab result"].includes(
+                      modal,
+                    )
+                      ? mine
+                      : assigned
+                    ).map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {displayDate(v.day)} · #{v.id} · {v.doctor}
                       </option>
                     ))}
                   </select>
                 </label>
-                {modal !== "Walk-in" ? (
-                  <div className="pair">
-                    <label>
-                      Date
-                      <input
-                        type="date"
-                        name="day"
-                        required
-                        defaultValue={
-                          task?.due ||
-                          visits.find((v) => v.id === visit)?.day ||
-                          day
-                        }
-                      />
-                    </label>
-                    <label>
-                      Time
-                      <input type="time" name="time" required />
-                    </label>
-                  </div>
-                ) : (
-                  <p>Join today's waiting queue.</p>
-                )}
-              </>
-            )}
-            {modal === "Add staff" && (
-              <>
-                <div className="pair">
-                  <Identity />
-                </div>
-                <div className="row">
-                  {roles.map((r) => (
-                    <label className="check" key={r}>
-                      <input type="checkbox" name="role" value={r} />
-                      {r}
-                    </label>
-                  ))}
-                </div>
-              </>
-            )}
-            {modal === "Backup" && (
-              <>
-                <p>
-                  Save an encrypted copy of the entire clinic to a new file.
-                  Keep this passphrase separately. Restore is available during
-                  first setup.
+              )}
+              {modal === "Referral" && !assigned.length && (
+                <p className="notice">
+                  Start a visit assigned to you before issuing this document.
                 </p>
-                <Password title="Backup passphrase" />
-              </>
-            )}
-            {["Add staff", "Reset password"].includes(modal) && (
-              <Password title="Temporary password" />
-            )}
-            {(modal === "Charge" || modal === "Service fee") && (
-              <ChargeFields b={s.business!} item={billItem} />
-            )}
-            {modal === "Payment" && (
-              <>
-                <label>
-                  Amount (₱)
-                  <input
-                    name="amount"
-                    type="number"
-                    min=".01"
-                    step=".01"
-                    required
-                  />
-                </label>
-                <label>
-                  Payment method and reference
-                  <input name="description" required />
-                </label>
-              </>
-            )}
-            {["Missed", "Cancelled"].includes(modal) && (
-              <p>
-                Mark this booking as {modal.toLowerCase()}? Any linked follow-up
-                will return to the open list.
-              </p>
-            )}
-            {[
-              "Prescription",
-              "Certificate",
-              "Referral",
-              "Follow-up",
-              "Lab",
-              "Vitals",
-              "Document",
-              "Lab result",
-              "History",
-            ].includes(modal) && (
-              <label>
-                Linked visit
-                <select
-                  name="visit"
-                  required
-                  defaultValue={
-                    visit ||
-                    (["Certificate", "Prescription"].includes(modal)
-                      ? "standalone"
-                      : "")
+              )}
+              {modal === "Prescription" && (
+                <p className="notice">Allergies and reactions · {allergy}</p>
+              )}
+              {entry && (
+                <div
+                  className={
+                    ["Consultation", "History", "Correction"].includes(modal)
+                      ? "stack"
+                      : "pair"
                   }
                 >
-                  {["Certificate", "Prescription"].includes(modal) && (
-                    <option value="standalone">
-                      New {modal.toLowerCase()}-only visit today
-                    </option>
-                  )}
-                  {["Vitals", "History", "Document", "Lab result"].includes(
-                    modal,
-                  ) && <option value="0">General patient record</option>}
-                  {(["Vitals", "History", "Document", "Lab result"].includes(
-                    modal,
-                  )
-                    ? mine
-                    : assigned
-                  ).map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.day} · #{v.id} · {v.doctor}
-                    </option>
+                  {forms[modal].map((n) => (
+                    <label key={n}>
+                      {n}
+                      {[
+                        "Consultation",
+                        "History",
+                        "Correction",
+                        "Lab result",
+                        "Document",
+                        "Certificate",
+                      ].includes(modal) ? (
+                        <textarea
+                          name={n}
+                          defaultValue={
+                            modal === "Consultation" ? draft?.data[n] : ""
+                          }
+                        />
+                      ) : (
+                        <input name={n} />
+                      )}
+                    </label>
                   ))}
-                </select>
-              </label>
-            )}
-            {modal === "Referral" && !assigned.length && (
-              <p className="notice">
-                Start a visit assigned to you before issuing this document.
-              </p>
-            )}
-            {modal === "Prescription" && (
-              <p className="notice">Allergies and reactions · {allergy}</p>
-            )}
-            {entry && (
-              <div
-                className={
-                  ["Consultation", "History", "Correction"].includes(modal)
-                    ? "stack"
-                    : "pair"
-                }
-              >
-                {forms[modal].map((n) => (
-                  <label key={n}>
-                    {n}
-                    {[
-                      "Consultation",
-                      "History",
-                      "Correction",
-                      "Lab result",
-                      "Document",
-                      "Certificate",
-                    ].includes(modal) ? (
-                      <textarea
-                        name={n}
-                        defaultValue={
-                          modal === "Consultation" ? draft?.data[n] : ""
-                        }
-                      />
-                    ) : (
-                      <input name={n} />
-                    )}
-                  </label>
-                ))}
-              </div>
-            )}
-            {entry && clinicalService[modal] && (
-              <ClinicalFee b={s.business!} kind={modal} />
-            )}
-            {modal === "Document" && !window.tablet && (
-              <label>
-                Attachment · PDF, JPG or PNG, up to 5 MB
-                <input
-                  type="file"
-                  name="file"
-                  accept="image/png,image/jpeg,application/pdf"
-                />
-              </label>
-            )}
-            {["Consultation", "Follow-up", "Lab"].includes(modal) && (
-              <>
+                </div>
+              )}
+              {entry && clinicalService[modal] && (
+                <ClinicalFee b={s.business!} kind={modal} />
+              )}
+              {modal === "Document" && !window.tablet && (
                 <label>
-                  {modal === "Consultation"
-                    ? "Follow-up date (optional)"
-                    : "Due date"}
+                  Attachment · PDF, JPG or PNG, up to 5 MB
                   <input
-                    type="date"
-                    name="due"
-                    required={modal !== "Consultation"}
-                    defaultValue={draft?.data.due}
+                    type="file"
+                    name="file"
+                    accept="image/png,image/jpeg,application/pdf"
                   />
                 </label>
+              )}
+              {["Consultation", "Follow-up", "Lab"].includes(modal) && (
+                <>
+                  <label>
+                    {modal === "Consultation"
+                      ? "Follow-up date (optional)"
+                      : "Due date"}
+                    <input
+                      type="date"
+                      name="due"
+                      required={modal !== "Consultation"}
+                      defaultValue={draft?.data.due}
+                    />
+                  </label>
+                  <label>
+                    {modal === "Lab" ? "Test requested" : "Follow-up reason"}
+                    <input name="details" defaultValue={draft?.data.details} />
+                  </label>
+                </>
+              )}
+              {modal === "Review" && (
                 <label>
-                  {modal === "Lab" ? "Test requested" : "Follow-up reason"}
-                  <input name="details" defaultValue={draft?.data.details} />
+                  Review outcome and next steps
+                  <textarea name="outcome" required />
                 </label>
-              </>
-            )}
-            {modal === "Review" && (
-              <label>
-                Review outcome and next steps
-                <textarea name="outcome" required />
-              </label>
-            )}
-            {error && <div role="alert">{error}</div>}
-            {modal === "Consultation" && <p>{saved}</p>}
-            {modal === "Consultation" && (
-              <button
-                className="plain"
-                formNoValidate
-                value="draft"
-                disabled={busy}
-              >
-                Save draft
-              </button>
-            )}
-            <button disabled={busy}>
-              {(
-                {
-                  "Walk-in": "Add to queue",
-                  Appointment: "Book appointment",
-                  "Add staff": "Create account",
-                  Consultation: "Sign and finish visit",
-                  Review: "Close request",
-                } as Record<string, string>
-              )[modal] || "Save"}
-            </button>
+              )}
+            </div>
+            <div className="dialog-footer">
+              {error && <div role="alert">{error}</div>}
+              {modal === "Consultation" && <p aria-live="polite">{saved}</p>}
+              <div className="row">
+                {modal === "Consultation" && (
+                  <button
+                    className="plain"
+                    formNoValidate
+                    value="draft"
+                    disabled={busy}
+                  >
+                    Save draft
+                  </button>
+                )}
+                <button disabled={busy}>
+                  {(
+                    {
+                      "Walk-in": "Add to queue",
+                      Appointment: "Book appointment",
+                      "Add staff": "Create account",
+                      Consultation: "Sign and finish visit",
+                      Review: "Close request",
+                    } as Record<string, string>
+                  )[modal] || "Save"}
+                </button>
+              </div>
+            </div>
           </form>
-        </div>
+        </dialog>
       )}
     </section>
   );

@@ -240,6 +240,25 @@ test("encrypted backups restore into a fresh clinic only and reject tampering", 
     unit: "box",
     cost: "10",
   });
+  const branding = source.run({ action: "state" }).state.branding;
+  branding.name = "Backup example";
+  assert.ok(!source.run({ action: "branding", branding }).error);
+  const visitDoc = {
+    action: "entry",
+    kind: "Certificate",
+    pid: 1,
+    visit: "standalone",
+    Purpose: "Test",
+    Statement: "Demo",
+  };
+  const docId = source.run(visitDoc).state.items[0].id;
+  const printRequest = {
+    action: "printDocument",
+    source: "entry",
+    pid: 1,
+    id: docId,
+  };
+  assert.ok(!source.run(printRequest).error);
   const backup = { action: "backup", password: pw };
   assert.ok(!source.run(backup).error);
   const fs = require("fs");
@@ -256,6 +275,8 @@ test("encrypted backups restore into a fresh clinic only and reject tampering", 
   assert.ok(target.run(restore).error);
   const restored = target.run(login).state;
   assert.equal(restored.patients[0].name, "Fictional Test");
+  assert.equal(restored.branding.name, "Backup example");
+  assert.equal(target.run(printRequest).state.printView.reprint, true);
   assert.equal(restored.business.fees.Consultation, 45000);
   assert.equal(restored.business.lots[0].remaining, 3);
 });
@@ -609,4 +630,82 @@ test("inclusive paid dates and owner-only salary and expense data", (t) => {
   assert.ok(
     !limited.rows.some((x) => x.group === "Salary" || x.group === "Expense"),
   );
+});
+
+test("letterhead, signed-by-hand documents and payment history retain the first printed version", (t) => {
+  const { ok, run, pid, cert, employee } = businessFixture(t);
+  const branding = ok({ action: "state" }).branding;
+  branding.name = "First clinic";
+  branding.doctors[employee] = {
+    qualification: "MD",
+    specialty: "Sample",
+    prc: "Demo",
+    ptr: "Example",
+    signature: "must never persist",
+  };
+  const b = ok({ action: "branding", branding }).branding;
+  assert.equal(b.doctors[employee].signature, undefined);
+  assert.ok(
+    run({
+      action: "branding",
+      branding: { ...branding, stamp: "data:image/svg+xml,unsafe" },
+    }).error,
+  );
+  const entry = ok(cert).items[0].id;
+  const req = { action: "previewDocument", source: "entry", pid, id: entry };
+  assert.equal(ok(req).printView.reprint, false);
+  const first = ok({ ...req, action: "printDocument" }).printView;
+  assert.equal(first.doc.credentials.prc, "Demo");
+  assert.equal(first.reprint, false);
+  assert.deepEqual(first.brand.doctors, {});
+  const ledger = {
+    action: "ledger",
+    pid,
+    amount: "500",
+    description: "Visit",
+    kind: "Charge",
+  };
+  const charge = ok(ledger).charges[0];
+  const payment = {
+    ...ledger,
+    kind: "Payment",
+    amount: "200",
+    description: "Cash",
+  };
+  const paid = ok(payment).charges[0];
+  const receipt = {
+    action: "printDocument",
+    pid,
+    id: paid.id,
+    source: "receipt",
+  };
+  assert.ok(run({ ...receipt, id: charge.id }).error);
+  assert.equal(ok(receipt).printView.doc.balance, 30000);
+  ok({ ...payment, amount: "100" });
+  assert.equal(ok(receipt).printView.doc.balance, 30000);
+  assert.equal(
+    ok({ ...receipt, source: "statement" }).printView.doc.balance,
+    20000,
+  );
+  ok({
+    action: "branding",
+    branding: { ...branding, name: "Updated clinic", doctors: {} },
+  });
+  const copy = ok(req).printView;
+  assert.equal(copy.brand.name, "First clinic");
+  assert.deepEqual(copy.doc, first.doc);
+  assert.ok(copy.reprint);
+  assert.equal(
+    ok({ ...req, id: ok(cert).items[0].id }).printView.brand.name,
+    "Updated clinic",
+  );
+  ok({ ...staff, roles: ["Cashier"] });
+  ok({ action: "logout" });
+  assert.ok(run(receipt).error);
+  ok({ ...login, username: "assistant" });
+  assert.ok(run(receipt).error);
+  ok({ action: "change", password: pw + "2" });
+  assert.ok(run(req).error);
+  assert.ok(run({ action: "branding", branding }).error);
+  assert.equal(ok(receipt).printView.doc.balance, 30000);
 });

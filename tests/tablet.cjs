@@ -69,6 +69,17 @@ async function test() {
       await tap("Sign in");
     };
     await login();
+    await tap("Branding");
+    await w
+      .locator(".upload-row input")
+      .first()
+      .setInputFiles("public/docisin.png");
+    await w.getByText("Remove logo").waitFor();
+    await fill("address", "Sample address");
+    await w.getByLabel("Document type").selectOption("Certificate");
+    await tap("Save branding");
+    await w.getByText("Branding saved.").waitFor();
+    await check("branding");
     await tap("Staff");
     await tap("Edit name");
     await fill("familyName", "De la Cruz");
@@ -98,6 +109,20 @@ async function test() {
     );
     assert.equal(await sex.inputValue(), "Non-binary");
     await check("names");
+    await w.setViewportSize({ width: 360, height: 740 });
+    await w.locator("[name=Email]").scrollIntoViewIfNeeded();
+    assert.ok(
+      await w.getByRole("dialog", { name: "Edit patient" }).evaluate((el) => {
+        const body = el.querySelector(".dialog-body");
+        return (
+          body.scrollWidth <= body.clientWidth &&
+          el.getBoundingClientRect().top >= 0 &&
+          el.getBoundingClientRect().bottom <= innerHeight
+        );
+      }),
+    );
+    await check("phone-entry");
+    await w.setViewportSize({ width: 800, height: 1210 });
     await tap("Save");
     await tap("Walk-in");
     await tap("Add to queue");
@@ -131,6 +156,52 @@ async function test() {
     await w.locator("tbody tr").first().waitFor();
     await w.setViewportSize({ width: 800, height: 1200 });
     await check("audit");
+    await w.setViewportSize({ width: 360, height: 740 });
+    await check("phone-audit");
+    for (const name of [
+      "Schedule",
+      "Follow-ups",
+      "Services",
+      "Branding",
+      "Staff",
+      "Reports",
+      "Patients",
+    ]) {
+      await tap(name);
+      if (name === "Reports") await tap("Generate report");
+      await check("phone-" + name);
+    }
+    await tap("Open chart");
+    await tap("Documents");
+    await w.getByText("No documents recorded yet.").waitFor();
+    await check("phone-chart");
+    await tap("Certificate");
+    await fill("Purpose", "Sample");
+    await fill("Statement", "Sample statement");
+    await tap("Save");
+    await w
+      .locator("article")
+      .filter({ hasText: "Certificate #" })
+      .getByRole("button", { name: "Print", exact: true })
+      .tap();
+    await w.getByText("Sample address").waitFor();
+    await check("phone-certificate");
+    await w.evaluate(() => {
+      window.ClinicPrinter = {
+        choosingImage: () => false,
+        print: (html, paper) => {
+          window.samplePrint = { html, paper };
+        },
+      };
+    });
+    await tap("Print");
+    await w.waitForFunction(() => !!window.samplePrint);
+    const job = await w.evaluate(() => window.samplePrint);
+    assert.equal(job.paper, "A4");
+    assert.ok(job.html.includes('class="ink-space"></div>'));
+    assert.ok(job.html.includes("data:image/png"));
+    assert.ok(!job.html.includes("Back to chart"));
+    await tap("Back to chart");
     console.log(
       "Offline tablet UI passed: setup, patient, walk-in, consultation, reload, follow-up booking and orientation checks",
     );

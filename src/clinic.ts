@@ -1,3 +1,4 @@
+import { installPrinting, getBrand, saveBrand, printView } from "./printing";
 import { rangeReport } from "./business";
 import { auditPage } from "./audit";
 import { saveBackup, loadBackup } from "./backup";
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS audit(at TEXT DEFAULT CURRENT_TIMESTAMP,actor INTEGER
 CREATE INDEX IF NOT EXISTS audit_time ON audit(at);
 CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(id), failures INTEGER NOT NULL, until INTEGER NOT NULL);`);
     this.records = new Records(this.db);
+    installPrinting(this.db);
     this.clinic = String(
       this.db.prepare("SELECT name FROM clinic").get()?.name ?? "",
     );
@@ -114,6 +116,7 @@ CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(
         )
         .all() as unknown as Visit[];
     }
+    if (state.staff) state.branding = getBrand(this.db, this.clinic);
     this.records.state(state);
     return state;
   }
@@ -138,8 +141,12 @@ CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(
       }
       this.db.exec("BEGIN IMMEDIATE");
       const reporting = c.action === "report" || c.action === "exportReport";
-      let report;
-      if (reporting) {
+      let report, document;
+      if (["branding", "previewDocument", "printDocument"].includes(c.action)) {
+        check(this.current && !this.changing, "Please sign in again.");
+        if (c.action === "branding") saveBrand(this.db, c, this.current);
+        else document = printView(this.db, c, this.current, this.clinic);
+      } else if (reporting) {
         check(this.current && !this.changing, "Please sign in again.");
         report = rangeReport(this.db, c, this.current);
       } else this.apply(c);
@@ -149,6 +156,13 @@ CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(
           .run(
             this.current?.id ?? null,
             c.action +
+              (document
+                ? " " +
+                  document.doc.type +
+                  " #" +
+                  document.doc.id +
+                  (document.reprint ? " reprint" : "")
+                : "") +
               (report ? " " + report.from + " to " + report.to : "") +
               (["entry", "stock", "outgoing", "ledger"].includes(c.action) &&
               typeof c.kind === "string" &&
@@ -160,7 +174,7 @@ CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(
               (Number(c.visit) ? " visit " + Number(c.visit) : ""),
           );
       this.db.exec("COMMIT");
-      return { state: { ...this.state(), report } };
+      return { state: { ...this.state(), report, printView: document } };
     } catch (e) {
       if (this.db.isTransaction) this.db.exec("ROLLBACK");
       if (!(e instanceof InputError)) {

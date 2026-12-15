@@ -4,7 +4,7 @@ Install the signed APK directly on a personal test tablet running Android 10 or 
 
 Use fictional information only. Start a new clinic and check the doctor option during setup to try the queue and consultation workflow with one account. If you skip the checkbox, create a Doctor under Staff and use that account for consultations.
 
-The tablet has its own clinic. It cannot open desktop databases, synchronize records, export or restore backups, print, or attach files in this preview. Clearing storage or uninstalling erases access to all local data. There is no recovery key. Switching away from the app locks the session. Save drafts before leaving.
+The tablet has its own clinic. It cannot open desktop databases, synchronize records, export or restore backups, or attach patient files in this preview. Clearing storage or uninstalling erases access to all local data. There is no recovery key. Switching away locks the session, with a one-minute exception for choosing a local logo or stamp. The Android print service receives an isolated copy of the selected document. Opening Android print can lock the clinic. Sign in again to return. Save drafts before leaving.
 
 ## Implementation and testing
 

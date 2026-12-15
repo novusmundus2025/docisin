@@ -1,10 +1,5 @@
 import { useEffect } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-} from "lucide-react";
+import { Pager, displayTimestamp } from "./controls";
 import {
   auditSizes,
   auditPeriods,
@@ -50,50 +45,16 @@ export function AuditLog({
     previous: month(-1),
   };
   const pager = (
-    <div className="audit-pager">
-      <span aria-live="polite">
-        {total
-          ? `${first + 1}–${first + events.length} of ${total.toLocaleString()} events`
-          : "0 events"}
-      </span>
-      <div className="row">
-        <button
-          className="plain"
-          disabled={busy || page === 1}
-          aria-label="First page"
-          onClick={() => load({ page: 1 })}
-        >
-          <ChevronsLeft />
-        </button>
-        <button
-          className="plain"
-          disabled={busy || page === 1}
-          aria-label="Previous page"
-          onClick={() => load({ page: page - 1 })}
-        >
-          <ChevronLeft />
-        </button>
-        <strong>
-          Page {page} of {pages}
-        </strong>
-        <button
-          className="plain"
-          disabled={busy || page === pages}
-          aria-label="Next page"
-          onClick={() => load({ page: page + 1 })}
-        >
-          <ChevronRight />
-        </button>
-        <button
-          className="plain"
-          disabled={busy || page === pages}
-          aria-label="Last page"
-          onClick={() => load({ page: pages })}
-        >
-          <ChevronsRight />
-        </button>
-      </div>
-    </div>
+    <Pager
+      page={page}
+      pages={pages}
+      first={first}
+      count={events.length}
+      total={total}
+      unit="events"
+      busy={busy}
+      onPage={(page) => load({ page })}
+    />
   );
   return (
     <article className="audit-log">
@@ -148,16 +109,12 @@ export function AuditLog({
           </thead>
           <tbody>
             {events.map((a) => {
-              const time = new Date(a.at.replace(" ", "T") + "Z");
+              const [day, time] = displayTimestamp(a.at).split(" · ");
               return (
                 <tr key={a.id}>
                   <td>
-                    {time.toLocaleDateString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
-                    <p>{time.toLocaleTimeString()}</p>
+                    {day}
+                    <p>{time}</p>
                   </td>
                   <td>
                     <b>{a.name}</b>
