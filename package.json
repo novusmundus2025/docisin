@@ -1,6 +1,6 @@
 {
   "name": "docisin",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Offline clinic management for Windows and macOS",
   "author": "DocIsIn",
@@ -12,7 +12,8 @@
     "pack": "npm run build && electron-builder --dir",
     "dist:mac": "npm run build && electron-builder --mac dmg",
     "dist:win": "npm run build && electron-builder --win nsis --x64",
-    "test:desktop": "npm run build && node tests/desktop.cjs"
+    "test:desktop": "npm run build && node tests/desktop.cjs",
+    "dist:android": "bash android/build.sh"
   },
   "build": {
     "appId": "com.docisin.desktop",
@@ -36,6 +37,7 @@
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/sql.js": "^1.16.1",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "lucide-react": "^1.92.0",
@@ -43,7 +45,11 @@
     "prettier": "^3.10.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "sql.js": "^1.17.0",
     "typescript": "5.9",
     "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "2.2.2"
   }
 }

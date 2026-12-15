@@ -1,0 +1,194 @@
+const { _electron } = require("playwright-core");
+const fs = require("fs"),
+  path = require("path");
+const profile = fs.mkdtempSync(
+  path.join(require("os").tmpdir(), "docisin-charts-"),
+);
+async function run() {
+  const app = await _electron.launch({
+    executablePath: process.argv[2] || require("electron"),
+    args: [...(process.argv[2] ? [] : ["."]), "--user-data-dir=" + profile],
+  });
+  try {
+    const w = await app.firstWindow();
+    w.setDefaultTimeout(5000);
+    w.on("pageerror", console.error);
+    const fill = (k, v) => w.locator('[name="' + k + '"]').fill(v);
+    const click = (name) =>
+      w.getByRole("button", { name, exact: true }).click();
+    const shot = async (name) =>
+      w.screenshot({ path: "build/" + name + ".png", fullPage: true });
+    const wait = (name) => w.getByText(name, { exact: true }).first().waitFor();
+    try {
+      await fill("clinic", "Sampaguita Family Clinic");
+      await fill("firstName", "Dr. Lara");
+      await fill("familyName", "Cruz");
+      await fill("username", "lara");
+      await fill("password", "fictional test password");
+      await fill("confirm", "fictional test password");
+      await w.check("[name=doctor]");
+      await click("Create clinic");
+      await wait("Welcome back");
+      await fill("username", "lara");
+      await fill("password", "fictional test password");
+      await click("Sign in");
+      await click("New patient");
+      await fill("firstName", "Sample");
+      await fill("familyName", "Patient");
+      await fill("dob", "1992-09-03");
+      await w.locator('select[name="Sex"]').selectOption("Female");
+      await fill("Mobile", "00000000000");
+      await fill("City / Municipality", "Manila");
+      await click("Save");
+      await click("History");
+      await fill("Allergies and reactions", "Unconfirmed");
+      await click("Save");
+      await click("Walk-in");
+      await click("Add to queue");
+      await click("Start");
+      await click("Consult");
+      await fill("Chief complaint", "Fictional visit");
+      await fill("Assessment", "Example assessment");
+      await fill("Plan", "Example plan");
+      await fill("due", "2027-01-12");
+      await fill("details", "Review results");
+      await wait("Draft saved locally");
+      await click("Save draft");
+      await w.getByRole("button", { name: /Consult ·/ }).click();
+      await click("Sign and finish visit");
+      await wait("Example assessment");
+      await shot("timeline");
+      await click("Prescription");
+      for (const n of [
+        "Medication",
+        "Strength",
+        "Dose",
+        "Route",
+        "Frequency",
+        "Duration",
+        "Instructions",
+      ])
+        await fill(n, "Sample only");
+      await click("Save");
+      await wait("Prescription #3 · Visit #1");
+      await click("Follow-ups");
+      await click("Book");
+      await fill("time", "09:00");
+      await click("Book appointment");
+      await click("Reschedule");
+      await fill("time", "10:00");
+      await click("Save");
+      await w.locator(".line").getByText(/10:00/).waitFor();
+      await click("Missed");
+      await click("Save");
+      await click("Follow-ups");
+      await wait("Book");
+      await shot("followups");
+      await click("Billing");
+      await click("Account");
+      await click("Charge");
+      await fill("amount", "500");
+      await fill("description", "Sample consultation");
+      await click("Save");
+      await click("Payment");
+      await fill("amount", "200");
+      await fill("description", "Cash");
+      await click("Save");
+      await wait("₱300.00");
+      await shot("billing");
+      await click("Patients");
+      await click("Open chart");
+      await w
+        .locator(".details")
+        .getByText(/Manila/)
+        .waitFor();
+      await shot("chart");
+      await click("Edit patient");
+      const sex = w.locator('select[name="Sex"]');
+      require("node:assert/strict").equal(await sex.inputValue(), "Female");
+      await sex.selectOption("Male");
+      await click("Save");
+      await w.locator(".details").getByText(/Male/).waitFor();
+      await click("Services");
+      await fill("Medical certificate", "150");
+      await w.check("[name=inventory]");
+      await w.check("[name=sales]");
+      await click("Save settings");
+      await wait("Pricing and inventory settings saved.");
+      await click("Patients");
+      await click("Open chart");
+      await click("Certificate");
+      await fill("Purpose", "Sample");
+      await fill("Statement", "Example");
+      await w.check("[name=bill]");
+      await click("Save");
+      await wait("Billed");
+      await click("Reports");
+      await click("Generate report");
+      await wait("₱650.00");
+      await wait("₱200.00");
+      await shot("report");
+      await click("Inventory");
+      await click("Receive stock");
+      await fill("product", "Sample");
+      await fill("unit", "box");
+      await fill("qty", "10");
+      await fill("cost", "5");
+      await fill("price", "20");
+      await click("Record movement");
+      await click("Sale");
+      await fill("qty", "2");
+      await w.locator("select[name=pid]").selectOption({ index: 1 });
+      await click("Record sale and charge");
+      await wait("Sale recorded. Collect the payment under Billing.");
+      await click("Reports");
+      await click("Record salary");
+      await w.locator("select[name=employee]").selectOption({ index: 1 });
+      await fill("amount", "750");
+      await fill("description", "Demo");
+      await click("Save payment record");
+      await click("Generate report");
+      await wait("₱690.00");
+      await wait("₱750.00");
+      await wait("₱200.00");
+      await wait("₱10.00");
+      await shot("report-stock");
+      const db = new (require("node:sqlite").DatabaseSync)(
+        path.join(profile, "docisin.db"),
+      );
+      const add = db.prepare("INSERT INTO audit(actor,action) VALUES(1,?)");
+      for (let i = 1; i <= 220; i++) add.run("chart #" + i);
+      db.close();
+      await click("Audit");
+      const next = w.getByRole("button", { name: "Next page" }).first();
+      await w
+        .locator("tbody tr")
+        .first()
+        .getByText("chart #220", { exact: true })
+        .waitFor();
+      await next.click();
+      await w
+        .locator("tbody tr")
+        .first()
+        .getByText("chart #195", { exact: true })
+        .waitFor();
+      await w
+        .getByRole("combobox", { name: "Events per page" })
+        .selectOption("100");
+      await w.locator("tbody tr").nth(99).waitFor();
+      await w.getByRole("button", { name: "Last page" }).first().click();
+      await w.locator("tbody").getByText("setup", { exact: true }).waitFor();
+      await w
+        .getByRole("combobox", { name: "Period" })
+        .selectOption("previous");
+      await wait("No events recorded for this period.");
+      console.log("Patient, visit and audit pagination workflow passed.");
+    } catch (e) {
+      console.log((await w.locator("body").innerText()).slice(-800));
+      throw e;
+    }
+  } finally {
+    await app.close();
+  }
+}
+run();

@@ -55,3 +55,14 @@ Recalculate due lists on opening, date change and edits. Staff can print a daily
 - One shared computer or simultaneous reception and consultation computers on a local network?
 - Specialty, number of doctors and staff roles?
 - Are payments, prescription printing, dispensing or existing patient imports needed on day one?
+
+## Security gates before handling real patient data
+
+The standalone preview uses local accounts and SQLite. Its database is still plaintext. Use fictional records until the release checks below pass.
+
+- Verify offline installation, setup, login and sign-out on Windows and macOS with networking disabled. Bundle all assets. Deny remote navigation, web permissions, telemetry and inbound services by default.
+- Test Argon2id password migration from scrypt, temporary password replacement, a persistent 90-minute lock per account after five consecutive incorrect passwords (success or expiry resets the count, blocked attempts never extend it), and locking after five minutes, screen lock or sleep. Require individual accounts. Enforce permissions in the main process. Test that administrative access alone never opens clinical notes.
+- Log access to charts, exports, failed sign-ins, role changes and recovery actions without recording patient details or secrets. Restrict audit access and monitor retention.
+- Migrate SQLite to SQLCipher and encrypt attachments. Stage and verify migration on a copy. Preserve a protected rollback copy. Store keys in the operating system credential vault with separate offline recovery. Enable BitLocker or FileVault on clinic devices.
+- Test encrypted rotating backups and offline recovery on a clean machine. Verify rejection of incorrect keys and damaged files. Verify signed updates offline before installation.
+- Keep hosting optional and disabled by default. Isolate clinic devices from guest Wi-Fi. Restrict the host firewall to the clinic network, require mutual TLS, administrator pairing and device revocation, and authenticate each staff member. Test rejection of unpaired and revoked clients. Never share the database file or forward ports to the internet.

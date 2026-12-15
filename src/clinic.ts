@@ -1,12 +1,13 @@
+import { rangeReport } from "./business";
+import { auditPage } from "./audit";
+import { saveBackup, loadBackup } from "./backup";
 import { DatabaseSync } from "node:sqlite";
-import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { credentials, hash, timingSafeEqual, prefix } from "./passwords";
 import { existsSync, writeFileSync } from "node:fs";
 import { roles, User, Visit, State, Result, Command } from "./shared";
 
-class InputError extends Error {}
-function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new InputError(message);
-}
+const lockDuration = 90 * 60 * 1000;
+import { Records, InputError, check, readName, quick } from "./records";
 function field(value: unknown, max = 90) {
   check(
     typeof value === "string" && value.trim() && value.length <= max,
@@ -31,35 +32,29 @@ function username(value: unknown) {
   );
   return u;
 }
-function hash(p: string, salt: string) {
-  return scryptSync(p, salt, 64, {
-    N: 131072,
-    r: 8,
-    p: 1,
-    maxmem: 192 * 1024 * 1024,
-  });
-}
-function credentials(p: string) {
-  const salt = randomBytes(16).toString("hex");
-  return [salt, hash(p, salt)] as const;
-}
-const publicFields = "id,name,username,roles";
+const publicFields = "id,name,first_name,family_name,username,roles";
 function profile(row: any): User {
   return {
     id: row.id,
     name: row.name,
+    firstName: row.first_name ?? "",
+    familyName: row.family_name ?? "",
     username: row.username,
     roles: JSON.parse(row.roles),
   };
 }
 export class Clinic {
   private db: DatabaseSync;
+  private records: Records;
   private current?: User;
   private changing = false;
   private last = 0;
   private clinic = "";
   private marker: string;
-  constructor(file: string) {
+  constructor(
+    file: string,
+    private selectFile?: (restore: boolean) => string | undefined,
+  ) {
     this.marker = file + ".configured";
     const configured = existsSync(this.marker);
     if (configured && !existsSync(file)) throw Error("Missing database");
@@ -69,9 +64,11 @@ CREATE TABLE IF NOT EXISTS clinic(id INTEGER PRIMARY KEY CHECK(id=1),name TEXT N
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT,username TEXT UNIQUE,roles TEXT,salt TEXT,digest BLOB,temporary INTEGER);
 CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY,patient TEXT,doctor INTEGER REFERENCES users(id),day TEXT,time TEXT,status TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS bookings ON visits(doctor,day,time) WHERE time!='';
+CREATE TABLE IF NOT EXISTS suspended(id INTEGER PRIMARY KEY REFERENCES users);
 CREATE TABLE IF NOT EXISTS audit(at TEXT DEFAULT CURRENT_TIMESTAMP,actor INTEGER,action TEXT);
-CREATE TABLE IF NOT EXISTS attempts(id INTEGER PRIMARY KEY, failures INTEGER,until INTEGER);
-INSERT OR IGNORE INTO attempts VALUES(1,0,0);`);
+CREATE INDEX IF NOT EXISTS audit_time ON audit(at);
+CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(id), failures INTEGER NOT NULL, until INTEGER NOT NULL);`);
+    this.records = new Records(this.db);
     this.clinic = String(
       this.db.prepare("SELECT name FROM clinic").get()?.name ?? "",
     );
@@ -99,18 +96,29 @@ INSERT OR IGNORE INTO attempts VALUES(1,0,0);`);
       .prepare("SELECT " + publicFields + " FROM users ORDER BY name")
       .all()
       .map(profile);
-    if (this.has("Super Admin")) state.staff = users;
+    const suspended = new Set(
+      this.db
+        .prepare("SELECT id FROM suspended")
+        .all()
+        .map((r) => r.id),
+    );
+    if (this.has("Super Admin"))
+      state.staff = users.map((u) => ({ ...u, disabled: suspended.has(u.id) }));
     if (this.canSchedule()) {
-      state.doctors = users.filter((u) => u.roles.includes("Doctor"));
+      state.doctors = users.filter(
+        (u) => !suspended.has(u.id) && u.roles.includes("Doctor"),
+      );
       state.visits = this.db
         .prepare(
-          "SELECT v.id,v.patient,u.name as doctor,v.doctor as doctorId,v.day,v.time,v.status FROM visits v JOIN users u ON u.id=v.doctor ORDER BY v.day,v.time,v.id",
+          "SELECT v.id,v.pid,v.patient,u.name as doctor,v.doctor as doctorId,v.day,COALESCE(c.original,v.time) time,v.status FROM visits v LEFT JOIN cancellations c ON c.visit=v.id JOIN users u ON u.id=v.doctor ORDER BY v.day,v.time,v.id",
         )
         .all() as unknown as Visit[];
     }
+    this.records.state(state);
     return state;
   }
   private logout() {
+    this.records.selected = undefined;
     this.current = undefined;
     this.changing = false;
   }
@@ -118,14 +126,41 @@ INSERT OR IGNORE INTO attempts VALUES(1,0,0);`);
     if (Date.now() - this.last >= 300000) this.logout();
     this.last = Date.now();
     try {
+      if (c.action === "auditPage") {
+        check(!this.changing && this.has("Super Admin"), "Access denied.");
+        return {
+          state: {
+            clinic: this.clinic,
+            user: this.current,
+            audit: auditPage(this.db, c),
+          },
+        };
+      }
       this.db.exec("BEGIN IMMEDIATE");
-      this.apply(c);
-      if (!["state", "logout"].includes(c.action))
+      const reporting = c.action === "report" || c.action === "exportReport";
+      let report;
+      if (reporting) {
+        check(this.current && !this.changing, "Please sign in again.");
+        report = rangeReport(this.db, c, this.current);
+      } else this.apply(c);
+      if (!["state", "logout", "activity"].includes(c.action))
         this.db
           .prepare("INSERT INTO audit(actor,action) VALUES (?,?)")
-          .run(this.current?.id ?? null, c.action);
+          .run(
+            this.current?.id ?? null,
+            c.action +
+              (report ? " " + report.from + " to " + report.to : "") +
+              (["entry", "stock", "outgoing", "ledger"].includes(c.action) &&
+              typeof c.kind === "string" &&
+              /^[A-Za-z -]{1,30}$/.test(c.kind)
+                ? " " + c.kind + (c.draft ? " draft" : "")
+                : "") +
+              (Number(c.id) ? " target " + Number(c.id) : "") +
+              (Number(c.pid) ? " #" + Number(c.pid) : "") +
+              (Number(c.visit) ? " visit " + Number(c.visit) : ""),
+          );
       this.db.exec("COMMIT");
-      return { state: this.state() };
+      return { state: { ...this.state(), report } };
     } catch (e) {
       if (this.db.isTransaction) this.db.exec("ROLLBACK");
       if (!(e instanceof InputError)) {
@@ -143,8 +178,39 @@ INSERT OR IGNORE INTO attempts VALUES(1,0,0);`);
       };
     }
   }
+  activity() {
+    if (Date.now() - this.last >= 300000) this.logout();
+    if (this.current) this.last = Date.now();
+    return !!this.current;
+  }
   private apply(c: Command) {
-    if (c.action === "state") return;
+    if (c.action === "state" || c.action === "activity") return;
+    if (c.action === "backup" || c.action === "restore") {
+      const restore = c.action === "restore";
+      check(
+        restore ? !this.clinic : !this.changing && this.has("Super Admin"),
+        "Access denied.",
+      );
+      const secret = password(c.password);
+      const path = this.selectFile?.(restore);
+      check(path, "No file selected.");
+      try {
+        if (restore) {
+          loadBackup(this.db, path, secret);
+          writeFileSync(this.marker, "1");
+          this.clinic = String(
+            this.db.prepare("SELECT name FROM clinic").get()!.name,
+          );
+        } else saveBackup(this.db, path, secret);
+      } catch {
+        throw new InputError(
+          restore
+            ? "Could not restore. Check the backup and passphrase."
+            : "Backup failed. Choose a new file name on a writable drive.",
+        );
+      }
+      return;
+    }
     if (c.action === "logout") return this.logout();
     if (c.action === "setup" || c.action === "staff") {
       const setup = c.action === "setup";
@@ -171,10 +237,10 @@ INSERT OR IGNORE INTO attempts VALUES(1,0,0);`);
       const clinic = setup ? field(c.clinic) : this.clinic;
       this.db
         .prepare(
-          "INSERT INTO users(name,username,roles,salt,digest,temporary) VALUES(?,?,?,?,?,?)",
+          "INSERT INTO users(name,first_name,family_name,username,roles,salt,digest,temporary) VALUES(?,?,?,?,?,?,?,?)",
         )
         .run(
-          field(c.name),
+          ...readName(c),
           id,
           JSON.stringify(selected),
           ...credentials(password(c.password)),
@@ -189,27 +255,48 @@ INSERT OR IGNORE INTO attempts VALUES(1,0,0);`);
     }
     if (c.action === "login") {
       this.logout();
-      const a = this.db.prepare("SELECT * FROM attempts").get()!;
-      check(
-        Number(a.until) <= Date.now(),
-        "Too many attempts. Try again in a minute.",
-      );
       const row = this.db
-        .prepare("SELECT * FROM users WHERE username=?")
+        .prepare(
+          "SELECT users.*, failures, until FROM users LEFT JOIN login_limits USING(id) WHERE username=?",
+        )
         .get(username(c.username));
+      check(
+        !row ||
+          !this.db.prepare("SELECT id FROM suspended WHERE id=?").get(row.id),
+        "Account unavailable. Contact the clinic administrator.",
+      );
+      const now = Date.now();
+      const until = Number(row?.until ?? 0);
+      const locked = (end: number) =>
+        "Account locked. Try again after " +
+        new Date(end).toLocaleString() +
+        ".";
+      check(until <= now, locked(until));
       const key = hash(
         String(c.password).slice(0, 257),
-        String(row?.salt ?? "none"),
+        String(row?.salt ?? prefix + "00000000000000000000000000000000"),
       );
       if (!row || !timingSafeEqual(key, row.digest as Uint8Array)) {
-        const failed = Number(a.failures) + 1;
+        const failed = until > 0 ? 1 : Number(row?.failures ?? 0) + 1;
+        const end = failed >= 5 ? now + lockDuration : 0;
+        if (row)
+          this.db
+            .prepare("INSERT OR REPLACE INTO login_limits VALUES(?,?,?)")
+            .run(row.id, failed, end);
         this.db
-          .prepare("UPDATE attempts SET failures=?,until=?")
-          .run(failed % 5, failed >= 5 ? Date.now() + 60000 : 0);
+          .prepare("INSERT INTO audit(actor,action) VALUES (?,?)")
+          .run(row?.id ?? null, end ? "account_locked" : "login_failed");
         this.db.exec("COMMIT");
-        throw new InputError("Incorrect username or password.");
+        throw new InputError(
+          end ? locked(end) : "Incorrect username or password.",
+        );
       }
-      this.db.exec("UPDATE attempts SET failures=0,until=0");
+      this.db.prepare("DELETE FROM login_limits WHERE id=?").run(row.id);
+      if (!String(row.salt).startsWith(prefix)) {
+        this.db
+          .prepare("UPDATE users SET salt=?,digest=? WHERE id=?")
+          .run(...credentials(String(c.password)), row.id);
+      }
       this.current = profile(row);
       this.changing = !!row.temporary;
       return;
@@ -230,6 +317,62 @@ INSERT OR IGNORE INTO attempts VALUES(1,0,0);`);
       this.changing = false;
       return;
     }
+    check(!this.changing, "Change your temporary password first.");
+    if (c.action === "suspend" || c.action === "enable") {
+      const id = Number(c.id);
+      check(
+        this.has("Super Admin") &&
+          id !== this.current.id &&
+          this.db.prepare("SELECT id FROM users WHERE id=?").get(id),
+        "Access denied.",
+      );
+      if (c.action === "suspend") {
+        check(
+          !this.db
+            .prepare(
+              "SELECT id FROM visits WHERE doctor=? AND status IN ('Booked','Waiting','In consultation')",
+            )
+            .get(id) &&
+            !this.db
+              .prepare(
+                "SELECT id FROM tasks WHERE owner=? AND status!='Closed'",
+              )
+              .get(id),
+          "Resolve the doctor's open visits and tasks first.",
+        );
+        this.db.prepare("INSERT OR IGNORE INTO suspended VALUES(?)").run(id);
+      } else this.db.prepare("DELETE FROM suspended WHERE id=?").run(id);
+      return;
+    }
+    if (c.action === "renameStaff") {
+      check(this.has("Super Admin"), "Access denied.");
+      const id = Number(c.id);
+      const [name, firstName, familyName] = readName(c);
+      check(
+        this.db
+          .prepare(
+            "UPDATE users SET name=?,first_name=?,family_name=? WHERE id=?",
+          )
+          .run(name, firstName, familyName, id).changes,
+        "Staff account not found.",
+      );
+      if (id === this.current.id)
+        this.current = { ...this.current, name, firstName, familyName };
+      return;
+    }
+    if (c.action === "reset") {
+      check(
+        this.has("Super Admin") && Number(c.id) !== this.current.id,
+        "Access denied.",
+      );
+      this.db
+        .prepare("UPDATE users SET salt=?,digest=?,temporary=1 WHERE id=?")
+        .run(...credentials(password(c.password)), Number(c.id));
+      this.db.prepare("DELETE FROM login_limits WHERE id=?").run(Number(c.id));
+      return;
+    }
+    if (!["visit", "advance"].includes(c.action))
+      return this.records.apply(c, this.current);
     check(!this.changing && this.canSchedule(), "Access denied.");
     if (c.action === "visit") {
       const day = field(c.day, 10),
@@ -253,16 +396,43 @@ INSERT OR IGNORE INTO attempts VALUES(1,0,0);`);
         !time ||
           !this.db
             .prepare(
-              "SELECT id FROM visits WHERE doctor=? AND day=? AND time=?",
+              "SELECT id FROM visits WHERE doctor=? AND day=? AND time=? AND id<>?",
             )
-            .get(doctor, day, time),
+            .get(doctor, day, time, Number(c.reschedule || 0)),
         "This doctor already has a booking at that time.",
       );
-      this.db
+      const pid = c.pid ? Number(c.pid) : quick(this.db, c);
+      const patient = this.db
+        .prepare("SELECT name FROM patients WHERE id=?")
+        .get(pid);
+      check(patient, "Select an existing patient.");
+      if (c.reschedule) {
+        check(
+          time &&
+            this.db
+              .prepare(
+                "UPDATE visits SET day=?,time=?,doctor=? WHERE pid=? AND id=? AND status='Booked'",
+              )
+              .run(day, time, doctor, pid, Number(c.reschedule)).changes,
+          "Only a booked visit can be rescheduled.",
+        );
+        return;
+      }
+      const result = this.db
         .prepare(
-          "INSERT INTO visits(patient,doctor,day,time,status) VALUES(?,?,?,?,?)",
+          "INSERT INTO visits(patient,doctor,day,time,status,pid) VALUES(?,?,?,?,?,?)",
         )
-        .run(field(c.patient), doctor, day, time, time ? "Booked" : "Waiting");
+        .run(patient.name, doctor, day, time, time ? "Booked" : "Waiting", pid);
+      if (c.task)
+        check(
+          time &&
+            this.db
+              .prepare(
+                "UPDATE tasks SET booking=?,status='Booked' WHERE id=? AND pid=? AND kind='Follow-up' AND status='Open'",
+              )
+              .run(result.lastInsertRowid, Number(c.task), pid).changes,
+          "Check the follow-up request.",
+        );
       return;
     }
     if (c.action === "advance") {
@@ -270,8 +440,14 @@ INSERT OR IGNORE INTO attempts VALUES(1,0,0);`);
         .prepare("SELECT * FROM visits WHERE id=?")
         .get(Number(c.id));
       check(
-        r && r.status === c.status && r.status !== "Completed",
+        r &&
+          r.status === c.status &&
+          ["Booked", "Waiting", "In consultation"].includes(String(r.status)),
         "Visit has changed.",
+      );
+      check(
+        !this.db.prepare("SELECT visit FROM drafts WHERE visit=?").get(r.id),
+        "Sign the saved consultation first.",
       );
       if (r.status !== "Booked")
         check(

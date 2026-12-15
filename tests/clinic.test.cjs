@@ -6,7 +6,8 @@ const { join } = require("node:path");
 const pw = "example password";
 const setup = {
   action: "setup",
-  name: "Test Doctor",
+  firstName: "Test",
+  familyName: "Doctor",
   username: "chief",
   password: pw,
   doctor: true,
@@ -17,7 +18,8 @@ const staff = {
   action: "staff",
   roles: ["Nurse", "Secretary"],
   username: "assistant",
-  name: "Test Staff",
+  firstName: "Test",
+  familyName: "Staff",
   password: pw,
 };
 function fixture(t) {
@@ -60,12 +62,16 @@ test("booking conflicts, check-in, walk-ins and assigned doctor access", (t) => 
     doctor,
     day: "2027-01-12",
     time: "09:00",
-    patient: "Sample",
+    firstName: "Sample",
+    familyName: "Patient",
   };
   const [row] = run(visit).state.visits;
   assert.equal(row.status, "Booked");
   assert.ok(run(visit).error);
-  assert.equal(run({ ...visit, time: "" }).state.visits.length, 2);
+  assert.equal(
+    run({ ...visit, time: "", pid: row.pid }).state.visits.length,
+    2,
+  );
   run(staff);
   run({ ...login, username: "assistant" });
   run({ action: "change", password: pw + "2" });
@@ -81,4 +87,526 @@ test("missing database requires recovery", (t) => {
   const { file } = fixture(t);
   renameSync(file, file + ".moved");
   assert.throws(() => new Clinic(file), /Missing database/);
+});
+test("five consecutive mistakes lock only that user for 90 minutes across restarts", (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const { file, run } = fixture(t);
+  run(login);
+  run(staff);
+  const bad = { ...login, username: "CHIEF", password: "wrong" };
+  for (let i = 0; i < 4; i++) assert.match(run(bad).error, /Incorrect/);
+  assert.ok(run(login).state.user);
+  for (let i = 0; i < 4; i++) assert.match(run(bad).error, /Incorrect/);
+  assert.match(run(bad).error, /locked/);
+  const reopened = new Clinic(file);
+  t.after(() => reopened.close());
+  assert.ok(reopened.run({ ...login, username: "assistant" }).state.user);
+  now += 5400000 - 1;
+  assert.match(reopened.run(login).error, /locked/);
+  now++;
+  assert.match(reopened.run(bad).error, /Incorrect/);
+  assert.ok(reopened.run(login).state.user);
+  const db = new (require("node:sqlite").DatabaseSync)(file);
+  t.after(() => db.close());
+  assert.equal(
+    db
+      .prepare("SELECT count(*) AS n FROM audit WHERE action='account_locked'")
+      .get().n,
+    1,
+  );
+});
+test("legacy scrypt passwords migrate after verification", (t) => {
+  const { file, run } = fixture(t);
+  const db = new (require("node:sqlite").DatabaseSync)(file);
+  t.after(() => db.close());
+  const salt = "0123456789abcdef0123456789abcdef";
+  const digest = require("node:crypto").scryptSync(pw, salt, 64, {
+    N: 131072,
+    r: 8,
+    p: 1,
+    maxmem: 192 * 1024 * 1024,
+  });
+  db.prepare("UPDATE users SET salt=?,digest=?").run(salt, digest);
+  const read = () => db.prepare("SELECT salt FROM users").get().salt;
+  assert.ok(run({ ...login, password: "wrong" }).error);
+  assert.equal(read(), salt);
+  assert.ok(run(login).state.user);
+  assert.match(read(), /^argon2id-v1:/);
+  assert.ok(run(login).state.user);
+});
+test("patient chart, draft recovery, follow-ups, billing and role boundaries", (t) => {
+  const { file, run } = fixture(t);
+  const doctor = run(login).state.user.id;
+  const register = {
+    action: "patient",
+    firstName: "Sample",
+    familyName: "Patient",
+    dob: "1980-01-01",
+    Mobile: "123",
+  };
+  const pid = run(register).state.selected;
+  assert.ok(pid);
+  assert.ok(run(register).error);
+  const appt = { action: "visit", pid, doctor, day: "2027-01-01", time: "" };
+  const visit = run(appt).state.visits[0].id;
+  const entry = {
+    action: "entry",
+    pid,
+    visit,
+    kind: "Consultation",
+    Assessment: "Sample",
+    Plan: "Example",
+    due: "2027-01-10",
+    details: "Return",
+  };
+  assert.ok(run(entry).error);
+  assert.ok(!run({ action: "advance", id: visit, status: "Waiting" }).error);
+  assert.equal(run({ ...entry, draft: true }).state.items[0].kind, "Draft");
+  const other = new Clinic(file);
+  other.run(login);
+  assert.equal(
+    other.run({ action: "chart", pid }).state.items[0].data.Assessment,
+    "Sample",
+  );
+  other.close();
+  const signed = run(entry).state;
+  assert.equal(signed.items.length, 1);
+  assert.equal(signed.visits[0].status, "Completed");
+  assert.ok(run(entry).error);
+  assert.equal(signed.tasks.length, 1);
+  const task = signed.tasks[0].id;
+  const booking = { ...appt, time: "11:00", task };
+  const booked = run(booking).state;
+  assert.equal(booked.tasks[0].status, "Booked");
+  assert.equal(booked.patients.length, 1);
+  assert.equal(
+    run({
+      action: "cancel",
+      visit: booked.tasks[0].booking,
+      pid,
+      kind: "Missed",
+    }).state.tasks[0].status,
+    "Open",
+  );
+  assert.equal(run(booking).state.tasks[0].status, "Booked");
+  const bill = { action: "ledger", pid, amount: "200.50", description: "Test" };
+  assert.equal(run(bill).state.charges[0].amount, 20050);
+  assert.ok(run({ ...bill, kind: "Payment", amount: "201" }).error);
+  assert.equal(
+    run({ ...bill, kind: "Payment" }).state.charges[0].amount,
+    -20050,
+  );
+  run({ ...staff, roles: ["Secretary"] });
+  run({ ...login, username: "assistant" });
+  run({ action: "change", password: pw + "2" });
+  const view = run({ action: "chart", pid }).state;
+  assert.equal(view.items, undefined);
+  assert.equal(view.tasks[0].details, "");
+  assert.ok(run({ ...entry, kind: "History", Conditions: "Example" }).error);
+  assert.ok(
+    run({ action: "resolve", task, pid, visit, outcome: "closed" }).error,
+  );
+  run(login);
+  assert.equal(
+    run({ action: "resolve", task, pid, visit, outcome: "closed" }).state
+      .tasks[0].status,
+    "Closed",
+  );
+});
+test("encrypted backups restore into a fresh clinic only and reject tampering", (t) => {
+  const dir = mkdtempSync(join(require("node:os").tmpdir(), "backup-test-"));
+  const path = join(dir, "backup.docisin");
+  const source = new Clinic(join(dir, "first.db"), () => path);
+  const target = new Clinic(join(dir, "new.db"), () => path);
+  t.after(() => {
+    source.close();
+    target.close();
+  });
+  source.run(setup);
+  source.run(login);
+  source.run({
+    action: "patient",
+    firstName: "Fictional",
+    familyName: "Test",
+    dob: "2000-01-01",
+  });
+  source.run({ action: "pricing", inventory: true, Consultation: "450" });
+  source.run({
+    action: "stock",
+    kind: "Receive",
+    product: "Demo",
+    qty: 3,
+    unit: "box",
+    cost: "10",
+  });
+  const backup = { action: "backup", password: pw };
+  assert.ok(!source.run(backup).error);
+  const fs = require("fs");
+  const original = fs.readFileSync(path);
+  assert.ok(!original.includes("Fictional Test"));
+  const restore = { action: "restore", password: pw };
+  assert.ok(target.run({ ...restore, password: pw + "2" }).error);
+  const changed = Buffer.from(original);
+  changed[50] ^= 1;
+  fs.writeFileSync(path, changed);
+  assert.ok(target.run(restore).error);
+  fs.writeFileSync(path, original);
+  assert.ok(!target.run(restore).error);
+  assert.ok(target.run(restore).error);
+  const restored = target.run(login).state;
+  assert.equal(restored.patients[0].name, "Fictional Test");
+  assert.equal(restored.business.fees.Consultation, 45000);
+  assert.equal(restored.business.lots[0].remaining, 3);
+});
+test("old visits with identical names stay separate when upgraded", (t) => {
+  const file = join(
+    mkdtempSync(join(require("node:os").tmpdir(), "old-")),
+    "old.db",
+  );
+  const old = new (require("node:sqlite").DatabaseSync)(file);
+  old.exec(
+    "CREATE TABLE visits(id INTEGER PRIMARY KEY,patient TEXT,doctor INTEGER,day TEXT,time TEXT,status TEXT);INSERT INTO visits VALUES(1,'Same name',1,'2026-12-01','','Completed'),(2,'Same name',1,'2026-12-02','','Completed')",
+  );
+  old.close();
+  const clinic = new Clinic(file);
+  t.after(() => clinic.close());
+  clinic.run(setup);
+  const s = clinic.run(login).state;
+  assert.equal(s.patients.length, 2);
+  assert.notEqual(s.visits[0].pid, s.visits[1].pid);
+  assert.ok(
+    clinic.run({
+      action: "visit",
+      firstName: "Same",
+      familyName: "name",
+      doctor: 1,
+      time: "",
+      day: "2026-12-03",
+    }).error,
+  );
+});
+test("administrators lack clinical access, and deactivation blocks sign-in", (t) => {
+  const { run } = fixture(t);
+  run(login);
+  const pid = run({
+    action: "patient",
+    firstName: "Sample",
+    familyName: "Patient",
+    dob: "2001-10-10",
+  }).state.selected;
+  const account = run({ ...staff, roles: ["Admin"] }).state.staff.find(
+    (u) => u.username === "assistant",
+  );
+  assert.ok(!run({ action: "suspend", id: account.id }).error);
+  assert.ok(run({ ...login, username: account.username }).error);
+  run(login);
+  assert.ok(!run({ action: "enable", id: account.id }).error);
+  run({ ...login, username: account.username });
+  run({ action: "change", password: pw + "2" });
+  assert.equal(run({ action: "chart", pid }).state.items, undefined);
+  assert.ok(
+    run({ action: "entry", pid, kind: "History", Conditions: "Test" }).error,
+  );
+  assert.ok(run({ action: "backup", password: pw }).error);
+});
+test("separate names survive editing, repeat visits, staff changes and reload", (t) => {
+  const { run, file } = fixture(t);
+  const doctor = run(login).state.user.id;
+  const parts = { firstName: "  Ana  María ", familyName: "De la Cruz" };
+  assert.ok(
+    run({ action: "patient", firstName: "Ana", dob: "1990-09-11" }).error,
+  );
+  assert.ok(
+    run({
+      action: "visit",
+      familyName: "Cruz",
+      doctor,
+      day: "2027-02-02",
+      time: "",
+    }).error,
+  );
+  const state = run({
+    action: "visit",
+    ...parts,
+    doctor,
+    day: "2027-02-02",
+    time: "",
+  }).state;
+  const patient = state.patients[0];
+  assert.equal(patient.firstName, "Ana María");
+  assert.equal(patient.familyName, "De la Cruz");
+  const updated = run({
+    action: "patient",
+    pid: patient.id,
+    ...parts,
+    familyName: "Del Rosario",
+    dob: "1990-09-11",
+  });
+  assert.equal(updated.state.visits[0].patient, "Ana María Del Rosario");
+  assert.equal(updated.state.visits[0].pid, patient.id);
+  const changed = run({ action: "renameStaff", id: doctor, ...parts });
+  assert.equal(changed.state.user.username, "chief");
+  assert.equal(changed.state.user.familyName, "De la Cruz");
+  const reopened = new Clinic(file);
+  t.after(() => reopened.close());
+  const stored = reopened.run(login).state;
+  assert.equal(stored.user.name, "Ana María De la Cruz");
+  assert.equal(stored.patients[0].familyName, "Del Rosario");
+  assert.equal(stored.visits[0].doctor, "Ana María De la Cruz");
+});
+test("legacy names are preserved without splitting, including restored backups", (t) => {
+  const { file, run } = fixture(t);
+  run(login);
+  run({
+    action: "patient",
+    firstName: "Ana María",
+    familyName: "De la Cruz",
+    dob: "2001-01-01",
+  });
+  const db = new (require("node:sqlite").DatabaseSync)(file);
+  for (const table of ["patients", "users"])
+    db.exec(
+      "ALTER TABLE " +
+        table +
+        " DROP COLUMN first_name; ALTER TABLE " +
+        table +
+        " DROP COLUMN family_name",
+    );
+  const backup = file + ".docisin";
+  require("../build/backup").saveBackup(db, backup, pw);
+  db.close();
+  const fresh = new Clinic(file + ".fresh", () => backup);
+  t.after(() => fresh.close());
+  assert.ok(!fresh.run({ action: "restore", password: pw }).error);
+  const upgraded = new Clinic(file);
+  t.after(() => upgraded.close());
+  for (const clinic of [upgraded, fresh]) {
+    const state = clinic.run(login).state;
+    assert.equal(state.user.name, "Test Doctor");
+    assert.equal(state.user.firstName, "");
+    assert.equal(state.patients[0].name, "Ana María De la Cruz");
+    assert.equal(state.patients[0].familyName, "");
+  }
+});
+test("sex choices are validated and preserve existing free-text values", (t) => {
+  const { run, file } = fixture(t);
+  run(login);
+  const patient = {
+    action: "patient",
+    firstName: "Sample",
+    familyName: "Patient",
+    dob: "1990-01-01",
+  };
+  const pid = run(patient).state.selected;
+  const getSex = (result) => result.state.patients[0].info.Sex;
+  const db = new (require("node:sqlite").DatabaseSync)(file);
+  db.prepare("UPDATE patients SET info=? WHERE id=?").run(
+    JSON.stringify({ Sex: "F" }),
+    pid,
+  );
+  db.close();
+  assert.equal(getSex(run({ ...patient, pid, Sex: "F" })), "F");
+  assert.equal(getSex(run({ ...patient, pid })), "F");
+  assert.match(run({ ...patient, pid, Sex: "invalid" }).error, /Select Male/);
+  for (const Sex of ["Male", "Female", "Non-binary"])
+    assert.equal(getSex(run({ ...patient, pid, Sex })), Sex);
+  assert.ok(run({ ...patient, pid, Sex: "F" }).error);
+});
+test("audit pages cover two calendar months, with stable ordering and older history", (t) => {
+  const { file, run } = fixture(t);
+  run(login);
+  const db = new (require("node:sqlite").DatabaseSync)(file);
+  t.after(() => db.close());
+  const { auditPage } = require("../build/audit");
+  const now = new Date(2025, 0, 15);
+  const stamp = (m, d, s = 0) =>
+    new Date(2025, m, d, 0, 0, s).toISOString().slice(0, 19).replace("T", " ");
+  db.exec("DELETE FROM audit");
+  const insert = db.prepare("INSERT INTO audit(at,actor,action) VALUES(?,1,?)");
+  insert.run(stamp(-1, 1, -1), "older");
+  insert.run(stamp(-1, 1), "first previous");
+  insert.run(stamp(0, 1, -1), "last previous");
+  for (let i = 0; i < 255; i++) insert.run(stamp(0, 1), "event " + i);
+  insert.run(stamp(1, 1, -1), "last current");
+  insert.run(stamp(1, 1), "future");
+  const get = (period = "both", page = 1, size = 25) =>
+    auditPage(db, { action: "auditPage", period, page, size }, now);
+  assert.equal(get("previous").total, 2);
+  assert.equal(get("current").total, 256);
+  assert.equal(get("all").total, 260);
+  assert.equal(get().pages, 11);
+  const all = Array.from(
+    { length: 11 },
+    (_, i) => get("both", i + 1).events,
+  ).flat();
+  assert.equal(new Set(all.map((a) => a.id)).size, 258);
+  assert.equal(all[0].action, "last current");
+  assert.equal(all[1].action, "event 254");
+  assert.equal(all.at(-1).action, "first previous");
+  assert.equal(get("both", 999, 100).page, 3);
+  assert.equal(get("both", 3, 100).events.length, 58);
+  assert.equal(get("both", 1, 50).events.length, 50);
+  const page = run({ action: "auditPage", period: "all" }).state;
+  assert.equal(page.audit.total, 260);
+  assert.equal(page.patients, undefined);
+  assert.equal(
+    run({ action: "auditPage", period: "all" }).state.audit.total,
+    260,
+  );
+  assert.ok(run({ action: "auditPage", size: -1 }).error);
+  assert.ok(run({ action: "auditPage", period: "invalid" }).error);
+  const empty = auditPage(db, { action: "auditPage" }, new Date(2025, 6, 1));
+  assert.equal(empty.total, 0);
+  assert.deepEqual(empty.events, []);
+});
+test("only signed-in Super Admins can fetch audit pages", (t) => {
+  const { run } = fixture(t);
+  const read = { action: "auditPage" };
+  assert.ok(run(read).error);
+  run(login);
+  run({ ...staff, roles: ["Admin"] });
+  assert.ok(run(read).state.audit);
+  run({ ...login, username: "assistant" });
+  assert.ok(run(read).error);
+  run({ action: "change", password: pw + "2" });
+  assert.equal(run(read).state.audit, undefined);
+  assert.ok(run(read).error);
+});
+
+function businessFixture(t) {
+  const { run } = fixture(t);
+  const ok = (c) => {
+    const result = run(c);
+    assert.equal(result.error, undefined);
+    return result.state;
+  };
+  const employee = ok(login).user.id;
+  const pid = ok({
+    action: "patient",
+    firstName: "Demo",
+    familyName: "Sample",
+    dob: "1990-01-01",
+  }).selected;
+  const now = new Date();
+  const day = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+  const report = { action: "report", from: day, to: day };
+  const cert = {
+    action: "entry",
+    kind: "Certificate",
+    pid,
+    visit: "standalone",
+    Purpose: "Sample",
+    Statement: "Demo",
+  };
+  return { ok, run, employee, pid, day, report, cert };
+}
+test("certificate-only visit, optional fee and duplicate protection", (t) => {
+  const { ok, run, report, pid, cert } = businessFixture(t);
+  assert.ok(run({ ...cert, bill: true, amount: "-1" }).error);
+  const state = ok(cert);
+  assert.equal(state.visits.length, 1);
+  assert.equal(state.charges.length, 0);
+  const fee = {
+    action: "serviceCharge",
+    pid,
+    entryId: state.items[0].id,
+    category: "Medical certificate",
+    amount: "150.25",
+  };
+  ok(fee);
+  assert.ok(run(fee).error);
+  ok({
+    ...cert,
+    certificateType: "Fit-to-work certificate",
+    bill: true,
+    amount: "100",
+  });
+  const r = ok(report).report;
+  assert.equal(r.billed, 25025);
+  assert.equal(r.received, 0);
+  assert.deepEqual(
+    r.rows
+      .filter((x) => x.group === "Clinical activity" && x.count)
+      .map((x) => x.label),
+    ["Medical certificate", "Fit-to-work certificate"],
+  );
+});
+test("prescribing never dispenses, and a sale posts one unpaid charge", (t) => {
+  const { ok, run, report, pid, cert } = businessFixture(t);
+  const stock = {
+    action: "stock",
+    kind: "Receive",
+    product: "Sample",
+    qty: 10,
+    unit: "pack",
+    cost: "5",
+    price: "20",
+  };
+  assert.ok(run(stock).error);
+  const pricing = { action: "pricing", inventory: true };
+  ok(pricing);
+  const lot = ok(stock).business.lots[0].id;
+  const sale = { action: "stock", kind: "Sale", qty: 2, lot, pid };
+  assert.ok(run(sale).error);
+  ok({ ...pricing, sales: true });
+  const visit = "standalone";
+  const rx = ok({
+    action: "entry",
+    kind: "Prescription",
+    pid,
+    visit,
+    Medication: "Sample",
+    Strength: "Demo",
+    Dose: "Demo",
+    Route: "Demo",
+    Frequency: "Demo",
+    Duration: "Demo",
+    Instructions: "Sample",
+  });
+  assert.equal(rx.business.lots[0].remaining, 10);
+  assert.equal(rx.charges.length, 0);
+  ok({ ...sale, kind: "Free issue" });
+  ok({ ...sale, kind: "Clinic use" });
+  assert.ok(run({ ...sale, qty: 7 }).error);
+  const sold = ok(sale);
+  assert.equal(sold.business.lots[0].remaining, 4);
+  assert.equal(sold.charges.length, 1);
+  ok({ action: "pricing" });
+  const r = ok(report).report;
+  assert.equal(r.billed, 4000);
+  assert.equal(r.received, 0);
+  assert.equal(r.stockCost, 3000);
+  assert.equal(r.rows.find((x) => x.label === "Prescription").count, 1);
+});
+test("inclusive paid dates and owner-only salary and expense data", (t) => {
+  const { ok, run, report, day, employee } = businessFixture(t);
+  const salary = {
+    action: "outgoing",
+    kind: "Salary",
+    day,
+    employee,
+    description: "Sample",
+    amount: "750",
+  };
+  ok(salary);
+  ok({ ...salary, kind: "Expense", amount: "50" });
+  ok({ ...salary, day: "2001-01-01" });
+  const r = ok(report).report;
+  assert.equal(r.salaries, 75000);
+  assert.equal(r.expenses, 5000);
+  assert.ok(run({ ...report, to: "2000-01-01" }).error);
+  ok({ ...staff, roles: ["Doctor"] });
+  ok({ action: "logout" });
+  ok({ ...login, username: "assistant" });
+  ok({ action: "change", password: pw + "2" });
+  assert.ok(run(salary).error);
+  assert.ok(run({ action: "pricing" }).error);
+  const limited = ok(report).report;
+  assert.equal(limited.salaries, undefined);
+  assert.ok(
+    !limited.rows.some((x) => x.group === "Salary" || x.group === "Expense"),
+  );
 });

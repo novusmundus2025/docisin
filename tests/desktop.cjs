@@ -22,7 +22,8 @@ async function run(first) {
         await w.waitForSelector("[name=clinic]");
         await w.screenshot({ path: "build/setup.png" });
         await fill("clinic", "Sample Clinic");
-        await fill("name", "Sample Doctor");
+        await fill("firstName", "Sample");
+        await fill("familyName", "Doctor");
         await fill("username", "demo");
         await fill("password", pass);
         await fill("confirm", pass);
@@ -35,14 +36,19 @@ async function run(first) {
       await click("Sign in");
       if (first) {
         await click("Walk-in");
-        await fill("patient", "Test Patient");
+        await fill("firstName", "Test");
+        await fill("familyName", "Patient");
         await click("Add to queue");
         await click("Start");
         await click("Finish");
       }
       await w.getByText("Test Patient").waitFor();
       await w.screenshot({ path: "build/queue.png" });
-      await click("Sign out");
+      if (first) await click("Sign out");
+      else
+        await app.evaluate(({ powerMonitor }) => {
+          powerMonitor.emit("lock-screen");
+        });
       await w.getByText("Welcome back").waitFor();
     } catch (e) {
       console.log(await w.locator("body").innerText());

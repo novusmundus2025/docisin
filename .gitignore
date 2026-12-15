@@ -19,3 +19,11 @@ release/
 
 /build/
 *.tsbuildinfo
+
+*.docisin
+*.db.configured
+
+/.android-local/
+*.p12
+*.jks
+*.apk

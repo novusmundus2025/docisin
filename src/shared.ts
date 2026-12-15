@@ -5,13 +5,16 @@ export const roles = [
   "Secretary",
   "Cashier",
 ] as const;
-export type User = {
+export type NameParts = { firstName: string; familyName: string };
+export type User = NameParts & {
+  disabled?: boolean;
   id: number;
   name: string;
   username: string;
   roles: string[];
 };
 export type Visit = {
+  pid: number;
   id: number;
   patient: string;
   doctor: string;
@@ -21,6 +24,14 @@ export type Visit = {
   status: string;
 };
 export type State = {
+  business?: Business;
+  report?: RangeReport;
+  patients?: Patient[];
+  items?: Item[];
+  tasks?: Task[];
+  charges?: Charge[];
+  selected?: number;
+  audit?: AuditPage;
   clinic: string;
   user?: User;
   change?: boolean;
@@ -32,6 +43,174 @@ export type Command = { action: string; [key: string]: unknown };
 export type Result = { state: State; error?: string };
 declare global {
   interface Window {
+    tablet?: boolean;
     clinic: (request: Command) => Promise<Result>;
   }
 }
+export type Patient = NameParts & {
+  id: number;
+  name: string;
+  dob: string;
+  phone: string;
+  info: Record<string, string>;
+};
+export type Item = {
+  id: number;
+  pid: number;
+  kind: string;
+  author: string;
+  at: string;
+  data: Record<string, string>;
+  visit: number | null;
+};
+export type Task = {
+  id: number;
+  pid: number;
+  kind: string;
+  due: string;
+  status: string;
+  assigned: string;
+  details: string;
+  booking: number | null;
+  visit: number;
+};
+export type Charge = {
+  category?: string;
+  entryId?: number;
+  id: number;
+  pid: number;
+  amount: number;
+  description: string;
+  at: string;
+  author: string;
+};
+export const sexOptions: readonly string[] = ["Male", "Female", "Non-binary"];
+export const demographics = [
+  "Sex",
+  "Mobile",
+  "Street",
+  "Barangay",
+  "City / Municipality",
+  "Province",
+  "Emergency contact",
+  "Guardian",
+  "PhilHealth",
+  "HMO",
+  "Senior / PWD ID",
+  "Email",
+];
+export const forms: Record<string, string[]> = {
+  History: [
+    "Allergies and reactions",
+    "Conditions",
+    "Current medicines",
+    "Surgical history",
+    "Family history",
+  ],
+  Vitals: [
+    "Blood pressure",
+    "Temperature (°C)",
+    "Pulse (bpm)",
+    "SpO₂ (%)",
+    "Weight (kg)",
+    "Height (cm)",
+  ],
+  Consultation: ["Chief complaint", "History and exam", "Assessment", "Plan"],
+  Prescription: [
+    "Medication",
+    "Strength",
+    "Dose",
+    "Route",
+    "Frequency",
+    "Duration",
+    "Instructions",
+  ],
+  Correction: ["Reason", "Correction"],
+  Document: ["Title", "Notes"],
+  "Lab result": ["Result"],
+  Referral: ["Recipient", "Reason"],
+  Certificate: ["Purpose", "Statement"],
+  Contact: ["Outcome"],
+};
+export const code = (id: number) => "PAT-" + String(id).padStart(6, "0");
+
+export const auditSizes: readonly number[] = [25, 50, 100];
+export const auditPeriods = {
+  both: "Both months",
+  current: "This month",
+  previous: "Last month",
+  all: "All history",
+};
+export type AuditPage = {
+  period: keyof typeof auditPeriods;
+  size: number;
+  page: number;
+  pages: number;
+  total: number;
+  events: {
+    id: number;
+    at: string;
+    action: string;
+    name: string;
+    username: string | null;
+  }[];
+};
+
+export const serviceTypes = [
+  "Consultation",
+  "Follow-up consultation",
+  "Prescription",
+  "Medical certificate",
+  "Fit-to-work certificate",
+  "Referral",
+  "Laboratory",
+  "Procedure",
+] as const;
+export type Service = (typeof serviceTypes)[number];
+export const certificateTypes = [
+  "Medical certificate",
+  "Fit-to-work certificate",
+] as const;
+export const clinicalService: Record<string, Service> = {
+  Consultation: "Consultation",
+  Prescription: "Prescription",
+  Certificate: "Medical certificate",
+  Referral: "Referral",
+};
+export type Lot = {
+  id: number;
+  name: string;
+  unit: string;
+  remaining: number;
+  cost: number;
+  price: number;
+  expiry: string;
+  batch: string;
+};
+export type Business = {
+  fees: Partial<Record<Service, number>>;
+  inventory: boolean;
+  sales: boolean;
+  lots?: Lot[];
+};
+export type ReportRow = {
+  group: string;
+  label: string;
+  count: number;
+  amount: number | null;
+};
+export type RangeReport = {
+  from: string;
+  to: string;
+  rows: ReportRow[];
+  billed: number;
+  received: number;
+  stockCost?: number;
+  expenses?: number;
+  salaries?: number;
+  generated: string;
+};
+export const pesos = (cents: number) =>
+  new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(
+    cents / 100,
+  );
