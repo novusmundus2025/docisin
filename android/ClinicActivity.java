@@ -22,6 +22,7 @@ import javax.crypto.spec.*;
 
 public final class ClinicActivity extends Activity {
     private WebView view;
+    private LocalLink network;
     private WebView printView;
     private volatile ValueCallback<Uri[]> picker;
     private static final int PICK_ART = 41;
@@ -119,6 +120,8 @@ public final class ClinicActivity extends Activity {
                 return true;
             }
         });
+        network=new LocalLink(view);
+        view.addJavascriptInterface(network,"LocalLink");
         view.addJavascriptInterface(new ClinicPrinter(),"ClinicPrinter");
         view.addJavascriptInterface(new Vault(new File(getNoBackupFilesDir(),"clinic.bin")), "Vault");
         view.loadUrl(ORIGIN+"index.html");
@@ -126,6 +129,8 @@ public final class ClinicActivity extends Activity {
     @Override protected void onDestroy() {
         if(picker!=null){picker.onReceiveValue(null);picker=null;}
         if(printView!=null)printView.destroy();
+        network.close();
+        view.removeJavascriptInterface("LocalLink");
         view.removeJavascriptInterface("ClinicPrinter");
         view.removeJavascriptInterface("Vault");
         view.destroy();

@@ -1,10 +1,19 @@
-# DocIsIn 0.4.0
+# DocIsIn 0.5.0
 
-[Install DocIsIn on Windows, Mac or Android](installers/0.4.0/README.md)
+[Install DocIsIn on Windows, Mac or Android](installers/0.5.0/README.md)
 
-Standalone Windows x64 and Apple Silicon macOS clinic preview for the Philippines.
+Offline Windows x64 and Apple Silicon macOS clinic preview for the Philippines.
 
 **Use fictional data only.** This build stores the live SQLite file and attachments in plaintext. It is unsigned and has not been validated for clinical use, legal prescriptions or official receipts. A backup file is encrypted separately. Keep the passphrase outside the clinic device. The Windows installer has been built on a Mac and still needs a Windows installation test.
+
+## Live sharing on a private clinic network
+
+1. Choose a Windows or Mac host with the clinic records. Sign in as Super Admin, open **Live sharing**, select the private network address and click **Start sharing**. Keep DocIsIn open and the host awake. Allow TCP 47831 only on the private clinic network. Avoid guest Wi-Fi and never forward this port to the internet.
+2. On another device running this version, choose **Join a clinic** at setup or sign-in. Enter the host address, one-time code and a device name. Use an individual staff account created on the host. Codes expire after five minutes. Choose **New pairing code** for each additional device.
+3. Changes are saved on the host. Active screens check for changes every two seconds. Refresh reports, print previews and audit pages manually. Separate local clinics stay separate. After connection loss, reconnect, sign in and check the last change before retrying. There is no offline queue.
+4. Use **Revoke** for one device or **Stop sharing** for everyone. Signing out of the host keeps sharing active. Quitting the host ends sharing. Pair again after restarting or leaving a shared clinic. Android can join only and may need to pair again when returning from the background.
+
+The preview supports up to 12 paired devices using encrypted TLS connections. No internet connection or cloud account is required. Keep the pairing code private and back up the database on the host.
 
 ## Walkthrough
 
@@ -15,7 +24,7 @@ Standalone Windows x64 and Apple Silicon macOS clinic preview for the Philippine
 5. In the chart, add a prescription, document, certificate, referral or lab request. Use Document for a PDF, PNG or JPEG attachment up to 5 MB. Lab results are separate chart entries. Use Review on the request to record its outcome. Use Correct on your own signed entry to append a correction.
 6. Open Follow-ups. Book a return visit or review outstanding requests. A missed or cancelled follow-up booking returns its request to Open. The requesting doctor records an outcome to close the request.
 7. In Billing, open an account, add a charge and record a partial or full payment. Use Statement for printing. In Reports, choose both dates and click Generate report. Desktop reports can be printed or exported as CSV.
-8. Under Staff → Backup choose a new file and a unique passphrase of at least 12 characters. A successful backup opens Audit. To test restoration use Restore from backup during first setup in a separate empty OS profile. Existing clinics cannot be overwritten. No cloud synchronization or shared server is enabled.
+8. Under Staff → Backup choose a new file and a unique passphrase of at least 12 characters. A successful backup opens Audit. To test restoration use Restore from backup during first setup in a separate empty OS profile. Existing clinics cannot be overwritten. Sharing is off by default.
 
 ## Development
 
@@ -25,7 +34,7 @@ Use Node.js 24 and npm with network access for build dependencies. Run `npm ci` 
 - `npm run test:desktop` and `node tests/records-desktop.cjs` exercise Electron with temporary profiles.
 - `npm run dist:mac` builds a native architecture DMG. `npm run dist:win` builds an x64 NSIS installer. Prefer native builds and verify that the matching @node-rs/argon2 binary is included when cross-building.
 
-See PLAN.md for the longer roadmap. Remaining work includes encrypted live storage, offline administrator recovery, scheduled backups, multi-computer hosting, fuller staff and practice configuration, financial adjustments, clinical form validation, signing and offline acceptance on clean machines.
+See PLAN.md for the longer roadmap. Remaining work includes encrypted live storage, offline administrator recovery, scheduled backups, multi-device load testing, fuller staff and practice configuration, financial adjustments, clinical form validation, signing and offline acceptance on clean machines.
 
 ## Audit log
 
@@ -51,3 +60,11 @@ Choose each document type and its paper size. Show stamp is off initially. Apply
 Use Billing → Account → Receipt beside a payment for the amount received and balance immediately after that payment. Statement shows the ledger. Use Print beside a saved chart entry to preview a prescription, certificate, referral or clinical note. All layouts reserve a blank area for handwriting. Clinical documents use the author's profile, independent of who prints. Receipts show the payment recorder separately. No signature image is collected or generated. These samples do not implement tax invoicing.
 
 The first print request saves the content and letterhead revision, even if the system dialog is canceled. Reprinting retains that reference and shows REPRINT. Each new ledger transaction creates a new statement revision. Older records first printed after upgrading use the settings at first print. Printing and settings changes are logged. Version 0.4.0 desktop backups include these tables.
+
+### Printing in 0.4.1
+
+For a new certificate, prescription or referral, a doctor opens Patients → Open chart and selects the document. Complete the fields and use **Save & preview**, then **Print**. Going back leaves the saved record in the timeline. Use **Print Center** to search for a patient, choose **View documents**, and filter by type. Select **Print** beside a document to review it, then **Print** or **Reprint** in the preview. Clinical records require a Doctor or Nurse role. Billing access is separate. Drafts are excluded. For an attachment, the printout covers its chart details only.
+
+Under **Branding**, Super Admins can select a document type and use **Test Print** before saving. The test uses fictional details and leaves patient history and document numbers unchanged.
+
+Run `npm run test:sharing` on a private LAN with TCP 47831 available to test pairing and two desktop sessions using temporary clinics.

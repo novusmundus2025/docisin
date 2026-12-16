@@ -29,3 +29,4 @@ release/
 *.apk
 
 !/installers/0.4.0/DocIsIn-Tablet-0.4.0-preview.apk
+!/installers/0.5.0/DocIsIn-Tablet-0.5.0-preview.apk

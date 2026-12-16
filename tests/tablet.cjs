@@ -202,6 +202,21 @@ async function test() {
     assert.ok(job.html.includes("data:image/png"));
     assert.ok(!job.html.includes("Back to chart"));
     await tap("Back to chart");
+    await tap("Print Center");
+    await tap("View documents");
+    await tap("Certificates");
+    await check("phone-print-center");
+    await tap("Print");
+    await w.getByText("Reprint", { exact: true }).waitFor();
+    await tap("Back to Print Center");
+    await tap("Branding");
+    await w.evaluate(() => (window.samplePrint = null));
+    await tap("Test Print");
+    await w.waitForFunction(() => !!window.samplePrint);
+    const sample = await w.evaluate(() => window.samplePrint.html);
+    assert.ok(
+      sample.includes("Sample Patient") && !sample.includes("Del Rosario"),
+    );
     console.log(
       "Offline tablet UI passed: setup, patient, walk-in, consultation, reload, follow-up booking and orientation checks",
     );

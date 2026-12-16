@@ -367,3 +367,32 @@
     max-width: 48mm;
   }
 }
+.print-intro {
+  margin-bottom: 16px;
+}
+.preview-title {
+  justify-content: space-between;
+}
+.preview-title h3 {
+  margin: 0;
+}
+.print-record {
+  flex-wrap: wrap;
+}
+.print-record > div {
+  min-width: min(100%, 190px);
+}
+.print-record p {
+  margin-top: 4px;
+}
+.sample-print {
+  display: none;
+}
+@media print {
+  body:has(.sample-print) > :not(.sample-print) {
+    display: none !important;
+  }
+  .sample-print {
+    display: block;
+  }
+}

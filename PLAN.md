@@ -1,6 +1,6 @@
 # DocIsIn — offline clinic plan
 
-Draft for outpatient clinics in the Philippines. Separate Windows and macOS packages share one Electron codebase. Standalone mode comes first. Host and client modes are planned.
+Draft for outpatient clinics in the Philippines. Separate Windows and macOS packages share one Electron codebase. Standalone mode comes first. Version 0.5.0 previews optional desktop hosting and desktop or Android clients.
 
 ## A day in the clinic
 

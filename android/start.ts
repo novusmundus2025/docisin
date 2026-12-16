@@ -1,3 +1,4 @@
+import { remote } from "./client";
 import { Clinic } from "../src/clinic";
 import { start, persist } from "./store";
 import "../src/style.css";
@@ -13,6 +14,24 @@ async function boot() {
   let blocked = false;
   window.clinic = async (request) => {
     if (blocked) throw Error("Storage unavailable");
+    if (remote.connected) {
+      if (request.action !== "leave") return remote.send(request);
+      await remote.send(request);
+      remote.clear();
+      return clinic.run({ action: "state" });
+    }
+    if (request.action === "join") {
+      const state = clinic.snapshot();
+      if (state.user) return { state, error: "Sign out before joining." };
+      try {
+        return await remote.join(request);
+      } catch {
+        return {
+          state,
+          error: "Unable to pair. Check the Wi-Fi, address and one-time code.",
+        };
+      }
+    }
     if (request.action === "activity")
       return clinic.activity() as unknown as Awaited<
         ReturnType<typeof window.clinic>
@@ -32,7 +51,10 @@ async function boot() {
     if (document.hidden) {
       document.body.hidden = true;
       pickerOpened = window.ClinicPrinter?.choosingImage() ? Date.now() : 0;
-      if (!pickerOpened) clinic.run({ action: "logout" });
+      if (!pickerOpened) {
+        if (remote.connected) void remote.send({ action: "leave" });
+        clinic.run({ action: "logout" });
+      }
     } else if (
       pickerOpened &&
       Date.now() - pickerOpened < 60000 &&

@@ -20,6 +20,18 @@ import {
   serviceCharge,
 } from "./business";
 import { certificateTypes, serviceTypes, clinicalService } from "./shared";
+function patientView(r: Record<string, unknown>, includeInfo: boolean) {
+  const info = includeInfo ? JSON.parse(String(r.info)) : {};
+  return {
+    id: Number(r.id),
+    name: String(r.name),
+    firstName: String(r.first_name ?? ""),
+    familyName: String(r.family_name ?? ""),
+    dob: String(r.dob),
+    info,
+    phone: info.Mobile || "",
+  };
+}
 function fields(names: string[], c: Command) {
   return Object.fromEntries(names.map((n) => [n, c[n] ? val(c[n]) : ""]));
 }
@@ -112,18 +124,7 @@ export class Records {
         "SELECT * FROM patients ORDER BY COALESCE(family_name,name) COLLATE NOCASE,first_name COLLATE NOCASE",
       )
       .all()
-      .map((r) => {
-        const info = state.visits ? JSON.parse(String(r.info)) : {};
-        return {
-          id: Number(r.id),
-          name: String(r.name),
-          firstName: String(r.first_name ?? ""),
-          familyName: String(r.family_name ?? ""),
-          dob: String(r.dob),
-          info,
-          phone: info.Mobile || "",
-        };
-      });
+      .map((r) => patientView(r, !!state.visits));
     if (state.visits)
       state.tasks = db
         .prepare(
@@ -211,6 +212,11 @@ export class Records {
       );
       const info = JSON.stringify(details);
       if (pid) {
+        if (c.previous !== undefined)
+          check(
+            c.previous === JSON.stringify(patientView(patient!, true)),
+            "This patient was edited on another device. Close and reopen the form to review the changes.",
+          );
         db.prepare(
           "UPDATE patients SET name=?,first_name=?,family_name=?,dob=?,info=? WHERE id=?",
         ).run(name, first, family, dob, info, pid);
@@ -450,5 +456,6 @@ export class Records {
         c.amount,
       );
     }
+    return Number(saved.lastInsertRowid);
   }
 }

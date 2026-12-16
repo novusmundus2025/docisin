@@ -709,3 +709,27 @@ test("letterhead, signed-by-hand documents and payment history retain the first 
   assert.ok(run({ action: "branding", branding }).error);
   assert.equal(ok(receipt).printView.doc.balance, 30000);
 });
+
+test("Save and preview selects the exact newly billed certificate and leaves printing optional", (t) => {
+  const { ok, run, cert } = businessFixture(t);
+  ok(cert);
+  const state = ok({
+    ...cert,
+    preview: true,
+    certificateType: "Fit-to-work certificate",
+    bill: true,
+    amount: "100",
+  });
+  assert.equal(state.printView.doc.id, state.items[0].id);
+  assert.equal(state.printView.doc.data.Type, "Fit-to-work certificate");
+  assert.equal(state.printView.reprint, false);
+  assert.equal(state.charges.length, 1);
+  ok({ action: "testPrint" });
+  assert.equal(
+    ok({ ...state.printView.request, action: "previewDocument" }).printView
+      .reprint,
+    false,
+  );
+  ok({ action: "logout" });
+  assert.ok(run({ action: "testPrint" }).error);
+});

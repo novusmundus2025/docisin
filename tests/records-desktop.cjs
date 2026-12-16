@@ -84,6 +84,21 @@ async function run() {
       await click("Apply artwork to all documents");
       await click("Save branding");
       await wait("Branding saved.");
+      await w.evaluate(() => {
+        window.print = () => {
+          window.sampleContent = document.body.innerText;
+        };
+      });
+      await w.emulateMedia({ media: "print" });
+      await w.evaluate(() =>
+        document.querySelector(".preview-title button").click(),
+      );
+      await w.waitForFunction(() => !!window.sampleContent);
+      const sample = await w.evaluate(() => window.sampleContent);
+      assert.match(sample, /Sample Patient/);
+      assert.match(sample, /Statement of account/);
+      assert.ok(!sample.includes("Save branding"));
+      await w.emulateMedia({ media: "screen" });
       await shot("branding");
       await click("Schedule");
       await w.evaluate(() => {
@@ -246,14 +261,30 @@ async function run() {
         "Sample statement for demonstration only. This preview does not certify attendance or fitness for work.",
       );
       await w.check("[name=bill]");
-      await click("Save");
-      await wait("Billed");
+      await shot("save-certificate");
+      await click("Save & preview");
       await w
-        .locator("article")
-        .filter({ hasText: "Certificate #" })
-        .getByRole("button", { name: "Print", exact: true })
-        .click();
+        .locator(".paper")
+        .getByText("Medical certificate", { exact: true })
+        .waitFor();
+      await shot("certificate-print");
       await preview("certificate");
+      await wait("Billed");
+      await click("Print Center");
+      await w.getByRole("searchbox").fill("Patient, Sample");
+      await click("View documents");
+      await wait("Payment receipt · ₱200.00");
+      await wait("Prescription");
+      await shot("print-center");
+      await click("Certificates");
+      await click("Print");
+      await wait("Reprint");
+      await click("Back to Print Center");
+      await w
+        .getByRole("button", { name: "Certificates", pressed: true })
+        .waitFor();
+      await click("Change patient");
+      await wait("View documents");
       await click("Reports");
       await click("Generate report");
       await wait("₱650.00");

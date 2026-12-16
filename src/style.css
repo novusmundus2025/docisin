@@ -886,3 +886,26 @@ article header .row {
   height: 18px;
   flex: none;
 }
+.live-status,
+.invite {
+  background: #e2f5ef;
+  color: #095d55;
+  padding: 12px 16px;
+  border-radius: 10px;
+  margin: 14px 0;
+}
+.live-status {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.invite code {
+  display: block;
+  font: 600 19px/1.6 monospace;
+  margin-top: 6px;
+  user-select: all;
+}
+.share-button {
+  margin-top: 16px;
+}

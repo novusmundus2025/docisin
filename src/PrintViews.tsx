@@ -208,7 +208,35 @@ declare global {
     };
   }
 }
-export function DocumentPreview({ s, busy, send }: Props) {
+async function printSheet(
+  el: HTMLElement,
+  paper: string,
+  cancelled: () => boolean,
+) {
+  await Promise.all(
+    Array.from(el.querySelectorAll("img")).map((i) => i.decode()),
+  );
+  if (cancelled()) return;
+  if (window.ClinicPrinter) {
+    const styles = Array.from(document.styleSheets)
+      .flatMap((s) => Array.from(s.cssRules).map((r) => r.cssText))
+      .join("\n");
+    window.ClinicPrinter.print(
+      '<!doctype html><html><head><meta charset="UTF-8"><style>' +
+        styles +
+        "</style></head><body>" +
+        el.outerHTML +
+        "</body></html>",
+      paper,
+    );
+  } else window.print();
+}
+export function DocumentPreview({
+  s,
+  busy,
+  send,
+  center,
+}: Props & { center: boolean }) {
   const view = s.printView!;
   const [printing, set] = useState(false);
   const [failure, fail] = useState("");
@@ -220,23 +248,7 @@ export function DocumentPreview({ s, busy, send }: Props) {
     let cancelled = false;
     async function run() {
       try {
-        await Promise.all(
-          Array.from(el.querySelectorAll("img")).map((i) => i.decode()),
-        );
-        if (cancelled) return;
-        if (window.ClinicPrinter) {
-          const styles = Array.from(document.styleSheets)
-            .flatMap((s) => Array.from(s.cssRules).map((r) => r.cssText))
-            .join("\n");
-          window.ClinicPrinter.print(
-            '<!doctype html><html><head><meta charset="UTF-8"><style>' +
-              styles +
-              "</style></head><body>" +
-              el.outerHTML +
-              "</body></html>",
-            paper,
-          );
-        } else window.print();
+        await printSheet(el, paper, () => cancelled);
       } catch {
         fail(
           "Could not prepare the document for printing. Check the clinic images and try again.",
@@ -259,7 +271,7 @@ export function DocumentPreview({ s, busy, send }: Props) {
           onClick={() => send({ action: "state" })}
         >
           <ArrowLeft />
-          Back to chart
+          {center ? "Back to Print Center" : "Back to chart"}
         </button>
         <b>Print preview · {paper}</b>
         <button
@@ -312,6 +324,33 @@ export function BrandingSettings({ s, busy, send }: Props) {
     [error, fail] = useState(""),
     [saved, mark] = useState(false),
     [loading, load] = useState(false);
+  const proof = useRef<HTMLDivElement>(null);
+  const [testing, setTesting] = useState(false);
+  const [printError, setPrintError] = useState("");
+  async function testPrint() {
+    setTesting(true);
+    setPrintError("");
+    try {
+      if (!(await send({ action: "testPrint" }))) return;
+      const el = proof.current;
+      if (!el) return;
+      const copy = el.cloneNode(true) as HTMLDivElement;
+      copy.className = "print-page sample-print" + (gray ? " gray" : "");
+      if (window.ClinicPrinter) copy.classList.remove("sample-print");
+      else document.body.append(copy);
+      try {
+        await printSheet(copy, t.paper, () => !el.isConnected);
+      } finally {
+        copy.remove();
+      }
+    } catch {
+      setPrintError(
+        "Unable to prepare the sample. Check the images and try again.",
+      );
+    } finally {
+      setTesting(false);
+    }
+  }
   const doctors = s.staff!.filter((u) => u.roles.includes("Doctor"));
   const [id, pick] = useState(doctors[0]?.id);
   const doctor = doctors.find((d) => d.id === id);
@@ -513,7 +552,22 @@ export function BrandingSettings({ s, busy, send }: Props) {
         </div>
       </form>
       <article className="brand-preview">
-        <h3>Document preview</h3>
+        <div className="row preview-title">
+          <h3>Document preview</h3>
+          <button
+            type="button"
+            disabled={busy || loading || testing}
+            onClick={testPrint}
+          >
+            <Printer />
+            Test Print
+          </button>
+        </div>
+        <p>
+          Test Print uses the current layout and sample data. It does not issue
+          a patient document.
+        </p>
+        {printError && <div role="alert">{printError}</div>}
         <div className="pair">
           <label>
             Document type
@@ -593,7 +647,7 @@ export function BrandingSettings({ s, busy, send }: Props) {
         >
           Apply artwork to all documents
         </button>
-        <div className={gray ? "proof gray" : "proof"}>
+        <div ref={proof} className={gray ? "proof gray" : "proof"}>
           <Sheet brand={b} doc={sample} reprint={false} />
         </div>
         <button
@@ -605,5 +659,142 @@ export function BrandingSettings({ s, busy, send }: Props) {
         </button>
       </article>
     </div>
+  );
+}
+
+export function PrintCenter({
+  s,
+  busy,
+  send,
+  changePatient,
+  filter,
+  select,
+}: Props & {
+  changePatient: () => void;
+  filter: string;
+  select: (k: string) => void;
+}) {
+  const patient = s.patients!.find((p) => p.id === s.selected)!;
+  const ledger = (s.charges || []).filter((c) => c.pid === patient.id);
+  const entries = (s.items || []).filter(
+    (i) => i.id > 0 && i.pid === patient.id,
+  );
+  const docs = [
+    ...entries.map((i) => ({
+      id: i.id,
+      source: "entry",
+      group:
+        i.kind === "Certificate"
+          ? "Certificates"
+          : i.kind === "Prescription"
+            ? "Prescriptions"
+            : i.kind === "Referral"
+              ? "Referrals"
+              : "Other records",
+      label:
+        i.kind === "Certificate"
+          ? i.data.Type || "Medical certificate"
+          : i.kind === "Document"
+            ? "Attachment details"
+            : i.kind,
+      at: i.at,
+      by: i.author,
+    })),
+    ...ledger
+      .filter((c) => c.amount < 0)
+      .map((c) => ({
+        id: c.id,
+        source: "receipt",
+        group: "Billing",
+        label: "Payment receipt · " + pesos(-c.amount),
+        at: c.at,
+        by: c.author,
+      })),
+  ].sort((a, b) => b.at.localeCompare(a.at) || b.id - a.id);
+  if (ledger.length)
+    docs.unshift({
+      id: 0,
+      source: "statement",
+      group: "Billing",
+      label: "Statement of account",
+      at: "",
+      by: "All charges and payments",
+    });
+  const visible = docs.filter((d) => filter === "All" || d.group === filter);
+  return (
+    <>
+      <article className="row preview-title">
+        <div>
+          <b>{patient.name}</b>
+          <p>
+            {code(patient.id)}
+            {patient.dob && " · Born " + displayDate(patient.dob)}
+          </p>
+        </div>
+        <button className="plain" onClick={changePatient}>
+          Change patient
+        </button>
+      </article>
+      <div className="row subtabs">
+        {[
+          "All",
+          ...(s.items
+            ? ["Certificates", "Prescriptions", "Referrals", "Other records"]
+            : []),
+          ...(s.charges ? ["Billing"] : []),
+        ].map((k) => (
+          <button key={k} aria-pressed={filter === k} onClick={() => select(k)}>
+            {k}
+          </button>
+        ))}
+      </div>
+      <article>
+        {visible.map((d) => (
+          <div className="line print-record" key={d.source + d.id}>
+            <div>
+              <b>{d.label}</b>
+              <p>
+                {d.at && displayTimestamp(d.at) + " · "}
+                {d.by}
+              </p>
+            </div>
+            <button
+              disabled={busy}
+              onClick={async () => {
+                if (
+                  await send({
+                    action: "previewDocument",
+                    pid: patient.id,
+                    id: d.id,
+                    source: d.source,
+                  })
+                )
+                  window.scrollTo(0, 0);
+              }}
+            >
+              <Printer />
+              Print
+            </button>
+          </div>
+        ))}
+        {!visible.length && (
+          <p>
+            No saved{" "}
+            {filter === "All"
+              ? "documents"
+              : filter === "Billing"
+                ? "billing documents"
+                : filter.toLowerCase()}{" "}
+            for this patient.
+          </p>
+        )}
+      </article>
+      {s.user?.roles.includes("Doctor") && (
+        <p>
+          Create new documents under Patients → Open chart. Select Certificate,
+          Prescription or Referral, then choose Save &amp; preview.
+        </p>
+      )}
+    </>
   );
 }

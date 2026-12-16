@@ -1,3 +1,4 @@
+import { LiveClinic } from "./live";
 import {
   app,
   BrowserWindow,
@@ -9,14 +10,14 @@ import {
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Clinic } from "./clinic";
-let clinic: Clinic;
+let clinic: LiveClinic;
 if (!app.requestSingleInstanceLock()) app.quit();
 else
   app
     .whenReady()
     .then(() => {
       const file = join(__dirname, "../dist/index.html");
-      clinic = new Clinic(
+      const local = new Clinic(
         join(app.getPath("userData"), "docisin.db"),
         (restore) => {
           const filters = [{ name: "DocIsIn backup", extensions: ["docisin"] }];
@@ -30,6 +31,10 @@ else
                 defaultPath: "Clinic-" + Date.now() + ".docisin",
               });
         },
+      );
+      clinic = new LiveClinic(
+        local,
+        join(app.getPath("userData"), "docisin.db"),
       );
       session.defaultSession.setPermissionCheckHandler(() => false);
       session.defaultSession.setPermissionRequestHandler((_, __, respond) =>
@@ -57,23 +62,21 @@ else
         },
       });
       const lock = () => {
-        clinic.run({ action: "logout" });
+        clinic.lock();
         if (!win.isDestroyed()) win.webContents.reloadIgnoringCache();
       };
       powerMonitor.on("lock-screen", lock);
       powerMonitor.on("suspend", lock);
       win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       win.webContents.on("will-navigate", (e) => e.preventDefault());
-      win.webContents.on("did-start-loading", () =>
-        clinic.run({ action: "logout" }),
-      );
+      win.webContents.on("did-start-loading", () => clinic.lock());
       ipcMain.handle("clinic", (event, request) => {
         if (
           event.senderFrame !== win.webContents.mainFrame ||
           event.senderFrame.url !== pathToFileURL(file).href
         )
           throw Error("Invalid request");
-        if (request.action === "activity") return clinic.activity();
+
         return clinic.run(request);
       });
       return win.loadFile(file);

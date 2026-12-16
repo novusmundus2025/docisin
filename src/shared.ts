@@ -24,6 +24,7 @@ export type Visit = {
   status: string;
 };
 export type State = {
+  live?: LiveInfo;
   branding?: Branding;
   printView?: PrintView;
   business?: Business;
@@ -311,4 +312,14 @@ export type PrintView = {
   brand: Branding;
   reprint: boolean;
   request: Command;
+};
+
+export type LiveInfo = {
+  mode: "local" | "hosting" | "joined" | "disconnected";
+  revision: number;
+  ip?: string;
+  addresses?: string[];
+  invite?: string;
+  expires?: number;
+  devices?: { id: string; name: string }[];
 };

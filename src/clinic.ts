@@ -47,7 +47,31 @@ function profile(row: any): User {
 export class Clinic {
   private db: DatabaseSync;
   private records: Records;
+  private authSalt?: string;
   private current?: User;
+  sessionUser() {
+    if (Date.now() - this.last >= 300000) this.logout();
+    if (this.current) {
+      const row = this.db
+        .prepare(
+          "SELECT * FROM users WHERE id=? AND id NOT IN (SELECT id FROM suspended)",
+        )
+        .get(this.current.id);
+      if (!row || row.salt !== this.authSalt) this.logout();
+      else this.current = profile(row);
+    }
+    return this.changing ? undefined : this.current;
+  }
+  snapshot() {
+    this.sessionUser();
+    return this.state();
+  }
+  logSharing(event: string) {
+    check(this.sessionUser()?.roles.includes("Super Admin"), "Access denied.");
+    this.db
+      .prepare("INSERT INTO audit(actor,action) VALUES(?,?)")
+      .run(this.current!.id, event);
+  }
   private changing = false;
   private last = 0;
   private clinic = "";
@@ -123,10 +147,11 @@ CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(
   private logout() {
     this.records.selected = undefined;
     this.current = undefined;
+    this.authSalt = undefined;
     this.changing = false;
   }
   run(c: Command): Result {
-    if (Date.now() - this.last >= 300000) this.logout();
+    this.sessionUser();
     this.last = Date.now();
     try {
       if (c.action === "auditPage") {
@@ -149,7 +174,24 @@ CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(
       } else if (reporting) {
         check(this.current && !this.changing, "Please sign in again.");
         report = rangeReport(this.db, c, this.current);
-      } else this.apply(c);
+      } else if (c.action === "testPrint") {
+        check(!this.changing && this.has("Super Admin"), "Access denied.");
+      } else {
+        const id = this.apply(c);
+        if (
+          c.action === "entry" &&
+          c.preview === true &&
+          typeof id === "number" &&
+          this.current
+        ) {
+          document = printView(
+            this.db,
+            { action: "previewDocument", source: "entry", id, pid: c.pid },
+            this.current,
+            this.clinic,
+          );
+        }
+      }
       if (!["state", "logout", "activity"].includes(c.action))
         this.db
           .prepare("INSERT INTO audit(actor,action) VALUES (?,?)")
@@ -193,7 +235,7 @@ CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(
     }
   }
   activity() {
-    if (Date.now() - this.last >= 300000) this.logout();
+    this.sessionUser();
     if (this.current) this.last = Date.now();
     return !!this.current;
   }
@@ -312,6 +354,11 @@ CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(
           .run(...credentials(String(c.password)), row.id);
       }
       this.current = profile(row);
+      this.authSalt = String(
+        this.db
+          .prepare("SELECT salt FROM users WHERE id=?")
+          .get(this.current.id)!.salt,
+      );
       this.changing = !!row.temporary;
       return;
     }
@@ -328,6 +375,11 @@ CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(
       this.db
         .prepare("UPDATE users SET salt=?,digest=?,temporary=0 WHERE id=?")
         .run(...credentials(p), this.current.id);
+      this.authSalt = String(
+        this.db
+          .prepare("SELECT salt FROM users WHERE id=?")
+          .get(this.current.id)!.salt,
+      );
       this.changing = false;
       return;
     }

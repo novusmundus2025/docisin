@@ -1,4 +1,6 @@
-import { BrandingSettings, DocumentPreview } from "./PrintViews";
+import { Radio } from "lucide-react";
+import { Sharing } from "./Sharing";
+import { BrandingSettings, DocumentPreview, PrintCenter } from "./PrintViews";
 import { Stamp } from "lucide-react";
 import {
   Services,
@@ -71,6 +73,7 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
     doctor = user.roles.includes("Doctor");
   const [page, go] = useState(s.visits ? "Schedule" : "Billing"),
     [modal, open] = useState(""),
+    [centerPatient, selectCenterPatient] = useState(0),
     [query, search] = useState(""),
     [day, date] = useState(localDate()),
     [visit, pick] = useState(0),
@@ -121,6 +124,7 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
   }, [modal]);
   function nav(key: string) {
     go(key);
+    selectCenterPatient(0);
     search("");
     filterBy("");
     choose("Overview");
@@ -129,6 +133,8 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
   }
   function show(key: string, id = 0, v = 0, t?: Task) {
     clearTimeout(timer.current);
+    if (key === "Edit patient")
+      originalPatient.current = JSON.stringify(patient(id));
     notice("");
     fail("");
     if (key !== "Service fee") selectBill(undefined);
@@ -145,6 +151,7 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
       if (consult) show("Consultation", id, consult);
     }
   }
+  const originalPatient = useRef("");
   const timer = useRef<number | undefined>(undefined);
   const [saved, notice] = useState("");
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -164,7 +171,13 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
           draft: true,
         });
         if (!result.state.user) location.reload();
-        else notice(result.error || "Draft saved locally");
+        else
+          notice(
+            result.error ||
+              (s.live?.mode === "joined"
+                ? "Draft saved on host"
+                : "Draft saved locally"),
+          );
       } catch {
         notice("Unable to save draft");
       }
@@ -217,10 +230,14 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
       task: task?.id,
       original,
       id: staff,
+      preview:
+        (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
+        "preview",
       draft:
         (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
         "draft",
     };
+    if (modal === "Edit patient") c.previous = originalPatient.current;
     if (modal === "Walk-in") {
       c.day = localDate();
       c.time = "";
@@ -246,7 +263,10 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
         nav("Schedule");
         date(String(c.day));
       }
-      if (action === "entry") choose("Timeline");
+      if (action === "entry") {
+        choose("Timeline");
+        window.scrollTo(0, 0);
+      }
     }
   }
   const tabs = [
@@ -254,12 +274,18 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
     ["Patients", FolderHeart, s.visits],
     ["Follow-ups", CalendarClock, s.tasks],
     ["Billing", Wallet, s.charges],
+    ["Print Center", Printer, s.items || s.charges],
     ["Reports", ChartColumn, s.staff || doctor],
     ["Inventory", Boxes, s.business?.lots],
     ["Services", SlidersHorizontal, s.staff],
     ["Branding", Stamp, s.staff],
     ["Staff", Users, s.staff],
     ["Audit", ShieldCheck, s.staff],
+    [
+      "Live sharing",
+      Radio,
+      s.staff && !window.tablet && s.live?.mode !== "joined",
+    ],
   ] as const;
   const add = (label: string, id = 0, secondary = false) => (
     <button
@@ -445,7 +471,15 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
       </button>
     );
   }
-  if (s.printView) return <DocumentPreview s={s} busy={busy} send={send} />;
+  if (s.printView)
+    return (
+      <DocumentPreview
+        center={page === "Print Center"}
+        s={s}
+        busy={busy}
+        send={send}
+      />
+    );
   const billing = page === "Billing";
   const chartMode = page === "Chart" && p;
   const currentPage = chartMode
@@ -525,7 +559,7 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
             {page === "Staff" && (
               <>
                 {add("Add staff")}
-                {!window.tablet && (
+                {!window.tablet && s.live?.mode !== "joined" && (
                   <button className="plain" onClick={() => show("Backup")}>
                     Backup
                   </button>
@@ -542,7 +576,76 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
             )}
           </div>
         </header>
+        {s.live && s.live.mode !== "local" && page !== "Live sharing" && (
+          <div className="live-status">
+            <Radio size={17} />
+            {s.live.mode === "hosting" ? "Hosting" : "Live"} · {s.live.ip} ·
+            Refreshes every 2 seconds
+          </div>
+        )}
+        {page === "Live sharing" && s.live && (
+          <Sharing live={s.live} busy={busy} send={send} />
+        )}
         {error && !modal && <div role="alert">{error}</div>}
+        {page === "Print Center" && (
+          <>
+            {!s.items && (
+              <p className="notice">
+                Your account has access to billing documents. A Doctor or Nurse
+                account can print certificates, prescriptions and other clinical
+                records.
+              </p>
+            )}
+            {centerPatient && p?.id === centerPatient ? (
+              <PrintCenter
+                s={s}
+                busy={busy}
+                send={send}
+                filter={filter || "All"}
+                select={filterBy}
+                changePatient={() => {
+                  filterBy("");
+                  selectCenterPatient(0);
+                  window.scrollTo(0, 0);
+                }}
+              />
+            ) : (
+              <>
+                <p className="print-intro">
+                  Choose a patient to preview and print their saved documents.
+                </p>
+                {finder}
+                <article>
+                  {patients
+                    .filter((x) => match(x, query))
+                    .map((x) => (
+                      <div className="line patient-line" key={x.id}>
+                        <div>
+                          <b>{x.name}</b>
+                          <small>{code(x.id)}</small>
+                        </div>
+                        <span>{age(x.dob)}</span>
+                        <button
+                          disabled={busy}
+                          onClick={async () => {
+                            if (await send({ action: "chart", pid: x.id })) {
+                              selectCenterPatient(x.id);
+                              window.scrollTo(0, 0);
+                            }
+                          }}
+                        >
+                          View documents
+                        </button>
+                      </div>
+                    ))}
+                  {!patients.some((x) => match(x, query)) && (
+                    <p>No matching patients.</p>
+                  )}
+                </article>
+              </>
+            )}
+          </>
+        )}
         {page === "Schedule" && (
           <>
             <div className="row day-picker">
@@ -953,7 +1056,7 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
         {page === "Inventory" && s.business?.lots && (
           <Stock s={s} busy={busy} send={send} />
         )}
-        <div className="note">Standalone preview · Use fictional data only</div>
+        <div className="note">Preview · Use fictional data only</div>
       </main>
       {modal && (
         <dialog
@@ -1299,7 +1402,14 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                     Save draft
                   </button>
                 )}
-                <button disabled={busy}>
+                <button
+                  disabled={busy}
+                  className={
+                    ["Prescription", "Certificate", "Referral"].includes(modal)
+                      ? "plain"
+                      : ""
+                  }
+                >
                   {(
                     {
                       "Walk-in": "Add to queue",
@@ -1310,6 +1420,14 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                     } as Record<string, string>
                   )[modal] || "Save"}
                 </button>
+                {["Prescription", "Certificate", "Referral"].includes(
+                  modal,
+                ) && (
+                  <button disabled={busy} value="preview">
+                    <Printer />
+                    Save &amp; preview
+                  </button>
+                )}
               </div>
             </div>
           </form>
