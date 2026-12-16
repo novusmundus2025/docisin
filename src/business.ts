@@ -1,3 +1,4 @@
+import { allocate, eligibleLots, pickKey } from "./expiry";
 import type { DatabaseSync } from "node:sqlite";
 import {
   serviceTypes,
@@ -179,13 +180,29 @@ export function manage(db: DatabaseSync, c: Command, user: User) {
     ["Sale", "Free issue", "Clinic use", "Discard"].includes(kind),
     "Choose a valid movement.",
   );
-  const lot = db.prepare("SELECT * FROM lots WHERE id=?").get(lotId);
-  check(lot && Number(lot.remaining) >= qty, "Insufficient stock in this lot.");
+  const lot = db
+    .prepare("SELECT * FROM lots WHERE id=?")
+    .get(lotId) as unknown as Lot | undefined;
   check(
-    kind === "Discard" ||
-      !lot.expiry ||
-      String(lot.expiry) >= dayOf(new Date()),
+    lot && lot.remaining > 0,
+    "Stock changed. Reopen the item and check the available lots.",
+  );
+  const today = dayOf(new Date());
+  check(
+    kind === "Discard" || !lot.expiry || lot.expiry >= today,
     "This lot has expired.",
+  );
+  const matching = db
+    .prepare("SELECT * FROM lots WHERE name=? AND unit=? AND remaining>0")
+    .all(lot.name, lot.unit) as unknown as Lot[];
+  const picks = allocate(eligibleLots(matching, lot, kind, today), qty);
+  check(picks.length, "Insufficient eligible stock. Check the available lots.");
+  // Older clients can only confirm the single lot shown on their screen.
+  check(
+    c.picks === undefined
+      ? picks.length === 1 && picks[0].lot.id === lotId
+      : c.picks === pickKey(picks),
+    "The batch selection changed. Reopen the item and review the earliest available lots.",
   );
   const pid = kind === "Free issue" || kind === "Sale" ? Number(c.pid) : null;
   if (pid !== null)
@@ -199,27 +216,25 @@ export function manage(db: DatabaseSync, c: Command, user: User) {
       sales && Number(lot.price) > 0,
       "Enable medicine sales and use a lot with a selling price.",
     );
+    const total = picks.reduce((sum, p) => sum + p.qty * p.lot.price, 0);
+    check(Number.isSafeInteger(total), "This sale value is too large.");
     charge = db
       .prepare(
         "INSERT INTO ledger(pid,amount,description,actor) VALUES(?,?,?,?)",
       )
-      .run(
-        pid,
-        qty * Number(lot.price),
-        String(lot.name) + " × " + qty,
-        user.id,
-      ).lastInsertRowid;
+      .run(pid, total, String(lot.name) + " × " + qty, user.id).lastInsertRowid;
     db.prepare(
       "INSERT INTO bill_details(charge,category) VALUES(?,'Medicine sale')",
     ).run(charge);
   }
-  db.prepare("UPDATE lots SET remaining=remaining-? WHERE id=?").run(
-    qty,
-    lotId,
-  );
-  db.prepare(
+  const deduct = db.prepare("UPDATE lots SET remaining=remaining-? WHERE id=?");
+  const movement = db.prepare(
     "INSERT INTO movements(lot,kind,qty,actor,pid,charge) VALUES(?,?,?,?,?,?)",
-  ).run(lotId, kind, qty, user.id, pid, charge);
+  );
+  for (const pick of picks) {
+    deduct.run(pick.qty, pick.lot.id);
+    movement.run(pick.lot.id, kind, pick.qty, user.id, pid, charge);
+  }
 }
 
 export function rangeReport(

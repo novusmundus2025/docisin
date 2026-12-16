@@ -909,3 +909,69 @@ article header .row {
 .share-button {
   margin-top: 16px;
 }
+.expiry-alert,
+.pick-list {
+  padding: 14px 18px;
+  border-radius: 12px;
+  margin: 14px 0;
+  background: #fff5df;
+  color: #743b06;
+}
+.expiry-alert,
+.expiry-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.expiry-alert {
+  justify-content: space-between;
+}
+.expiry-filters {
+  margin: 18px 0;
+}
+.pick-list {
+  background: #eaf7f5;
+  color: #11554c;
+  overflow-wrap: anywhere;
+}
+.expiry {
+  display: inline-block;
+  border-radius: 8px;
+  padding: 4px 9px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.expiry-filters button {
+  padding: 9px 12px;
+  min-height: 40px;
+  font-size: 13px;
+}
+.expiry-filters button[aria-pressed="true"] {
+  outline: 2px solid #175951;
+  outline-offset: 2px;
+}
+.expiry.expired {
+  background: #343743;
+  color: white;
+}
+.expiry.urgent {
+  background: #ffe2e3;
+  color: #961e2a;
+}
+.expiry.soon {
+  background: #ffe8d0;
+  color: #8a3904;
+}
+.expiry.watch {
+  background: #fff3bf;
+  color: #705408;
+}
+.expiry.fresh {
+  background: #d7f6e7;
+  color: #105a41;
+}
+.expiry.unknown {
+  background: #e9edf2;
+  color: #414d61;
+}

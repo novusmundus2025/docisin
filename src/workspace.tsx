@@ -5,6 +5,7 @@ import { Stamp } from "lucide-react";
 import {
   Services,
   Stock,
+  ExpiryAlert,
   Reports,
   ClinicalFee,
   ChargeFields,
@@ -582,6 +583,13 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
             {s.live.mode === "hosting" ? "Hosting" : "Live"} · {s.live.ip} ·
             Refreshes every 2 seconds
           </div>
+        )}
+        {page === "Schedule" && s.business?.lots && (
+          <ExpiryAlert
+            lots={s.business.lots}
+            today={today}
+            open={() => nav("Inventory")}
+          />
         )}
         {page === "Live sharing" && s.live && (
           <Sharing live={s.live} busy={busy} send={send} />

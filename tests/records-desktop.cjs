@@ -298,9 +298,34 @@ async function run() {
       await fill("cost", "5");
       await fill("price", "20");
       await click("Record movement");
-      await click("Sale");
+      await click("Receive stock");
+      await fill("product", "Sample");
+      await fill("unit", "box");
+      await fill("qty", "1");
+      await fill("cost", "5");
+      await fill("price", "20");
+      await fill("batch", "Priority");
+      const now = new Date();
+      const day = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 10);
+      await fill("expiry", day);
+      await click("Record movement");
+      await wait("Expires today");
+      await click("Schedule");
+      await click("Review inventory");
+      await click("0–30 days · 1");
+      assert.equal(await w.locator(".stock-row").count(), 1);
+      await click("All lots · 2");
+      await w.getByRole("button", { name: "Sale", exact: true }).last().click();
       await fill("qty", "2");
       await w.locator("select[name=pid]").selectOption({ index: 1 });
+      await wait("Earliest expiry first");
+      assert.match(
+        await w.locator(".pick-list").innerText(),
+        /Priority[\s\S]*No expiry date/,
+      );
+      await shot("expiry-picks");
       await click("Record sale and charge");
       await wait("Sale recorded. Collect the payment under Billing.");
       await click("Reports");

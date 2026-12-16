@@ -1,10 +1,18 @@
-# DocIsIn 0.5.0
+# DocIsIn 0.5.1
 
-[Install DocIsIn on Windows, Mac or Android](installers/0.5.0/README.md)
+[Install DocIsIn on Windows, Mac or Android](installers/0.5.1/README.md)
 
 Offline Windows x64 and Apple Silicon macOS clinic preview for the Philippines.
 
 **Use fictional data only.** This build stores the live SQLite file and attachments in plaintext. It is unsigned and has not been validated for clinical use, legal prescriptions or official receipts. A backup file is encrypted separately. Keep the passphrase outside the clinic device. The Windows installer has been built on a Mac and still needs a Windows installation test.
+
+## Expiry alerts and batch selection
+
+Enable **Track clinic stock** under **Services**. In **Inventory → Receive stock**, enter the batch and expiry date. Use an identical item name and unit for interchangeable lots. Include strength and formulation in the name to keep different products separate.
+
+The **Schedule** alert counts expired lots and those expiring within 90 days. **Inventory** filters show available lots by days remaining, including lots with no date. The expiry date itself counts as the last usable day. After that, only **Discard** is available.
+
+For **Sale**, **Free issue** or **Clinic use**, enter the total quantity and check the selected lots before confirming. First-expiry, first-out (FEFO) uses the earliest date first, breaking ties by receipt order. Undated lots come last and require manual verification. Sales skip unpriced lots and combine batch prices into one charge. Discard always applies to the chosen lot. If the selection changes on another device, reopen the item and review it again. Upgrade the host and all clients together.
 
 ## Live sharing on a private clinic network
 

@@ -733,3 +733,98 @@ test("Save and preview selects the exact newly billed certificate and leaves pri
   ok({ action: "logout" });
   assert.ok(run({ action: "testPrint" }).error);
 });
+
+test("expiry ranges use calendar days including leap day", () => {
+  const { expiryStatus } = require("../build/expiry.js");
+  const today = "2028-02-28";
+  for (const [n, level] of [
+    [-1, "expired"],
+    [0, "urgent"],
+    [1, "urgent"],
+    [30, "urgent"],
+    [31, "soon"],
+    [60, "soon"],
+    [61, "watch"],
+    [90, "watch"],
+    [91, "fresh"],
+  ]) {
+    const expiry = new Date(Date.parse(today) + n * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    assert.equal(expiryStatus(expiry, today).level, level);
+  }
+  assert.equal(expiryStatus("", today).level, "unknown");
+});
+
+test("FEFO splits sales, rejects stale picks and preserves lot-specific disposal", (t) => {
+  const { ok, run, pid, report, day } = businessFixture(t);
+  ok({ action: "pricing", inventory: true, sales: true });
+  const receive = (batch, expiry, price, unit = "box") =>
+    ok({
+      action: "stock",
+      kind: "Receive",
+      product: "Sample",
+      qty: 2,
+      unit,
+      cost: "2",
+      price,
+      batch,
+      expiry,
+    }).business.lots.find((l) => l.batch === batch).id;
+  const later = receive("Later", "2099-10-01", "20");
+  const unknown = receive("Unknown", "", "30");
+  const expired = receive("Old", "2000-01-01", "10");
+  const other = receive("Different", day, "10", "piece");
+  const first = receive("First", day, "15");
+  const free = receive("Free", day, "0");
+  const sale = {
+    action: "stock",
+    kind: "Sale",
+    qty: 3,
+    lot: later,
+    pid,
+    picks: JSON.stringify([
+      [first, 2, 1500],
+      [later, 1, 2000],
+    ]),
+  };
+  assert.ok(run({ ...sale, lot: expired }).error);
+  assert.ok(run({ ...sale, qty: 7 }).error);
+  assert.ok(
+    run({
+      ...sale,
+      picks: JSON.stringify([
+        [later, 2, 2000],
+        [first, 1, 1500],
+      ]),
+    }).error,
+  );
+  const sold = ok(sale);
+  const remaining = (id) =>
+    sold.business.lots.find((l) => l.id === id).remaining;
+  assert.deepEqual(
+    [first, later, unknown, expired, other, free].map(remaining),
+    [0, 1, 2, 2, 2, 2],
+  );
+  assert.equal(sold.charges.length, 1);
+  assert.ok(run(sale).error);
+  assert.equal(ok(report).report.billed, 5000);
+  assert.equal(ok(report).report.stockCost, 600);
+  ok({
+    ...sale,
+    kind: "Free issue",
+    qty: 2,
+    picks: JSON.stringify([[free, 2, 0]]),
+  });
+  ok({
+    ...sale,
+    kind: "Clinic use",
+    qty: 2,
+    picks: JSON.stringify([
+      [later, 1, 2000],
+      [unknown, 1, 3000],
+    ]),
+  });
+  ok({ action: "stock", kind: "Discard", lot: expired, qty: 2 });
+  assert.equal(ok(report).report.billed, 5000);
+});

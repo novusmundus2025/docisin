@@ -1,7 +1,9 @@
+import { allocate, eligibleLots, expiryStatus, pickKey } from "./expiry";
 import { useState, type FormEvent } from "react";
 import { ArrowDownToLine, Printer, Plus } from "lucide-react";
 import {
   type State,
+  type Lot,
   type Command,
   type Business,
   type Service,
@@ -203,6 +205,44 @@ export function Services({ s, send, busy }: Actions) {
   );
 }
 
+const levels = {
+  expired: "Expired",
+  urgent: "0–30 days",
+  soon: "31–60 days",
+  watch: "61–90 days",
+  fresh: "Over 90 days",
+  unknown: "No date",
+};
+export function ExpiryAlert({
+  lots,
+  open,
+  today,
+}: {
+  lots: Lot[];
+  open: () => void;
+  today: string;
+}) {
+  const active = lots.filter((l) => l.remaining && l.expiry);
+  const expired = active.filter((l) => l.expiry < today).length;
+  const upcoming = active.filter(
+    (l) => l.expiry >= today && expiryStatus(l.expiry, today).level !== "fresh",
+  ).length;
+  if (!expired && !upcoming) return null;
+  return (
+    <div className="expiry-alert">
+      <div>
+        <b>Stock expiry</b>
+        <p>
+          {expired} expired · {upcoming} {upcoming === 1 ? "lot" : "lots"}{" "}
+          expiring within 90 days
+        </p>
+      </div>
+      <button className="plain" onClick={open}>
+        Review inventory
+      </button>
+    </div>
+  );
+}
 export function Stock({ s, busy, send }: Actions) {
   const b = s.business!,
     lots = b.lots || [];
@@ -210,8 +250,37 @@ export function Stock({ s, busy, send }: Actions) {
     [id, select] = useState(0),
     [qty, count] = useState("1"),
     [result, notice] = useState("");
-  const lot = lots.find((l) => l.id === id);
+  const [filter, filterBy] = useState("");
+  const [snapshot, freeze] = useState<Lot[]>([]);
+  const today = localDate();
+  const status = (l: Lot) => expiryStatus(l.expiry, today);
+  const active = lots.filter((l) => l.remaining > 0);
+  const visible = (
+    filter ? active.filter((l) => status(l).level === filter) : [...lots]
+  ).sort(
+    (a, b) =>
+      Number(!a.remaining) - Number(!b.remaining) ||
+      Number(!a.expiry) - Number(!b.expiry) ||
+      a.expiry.localeCompare(b.expiry) ||
+      a.id - b.id,
+  );
+  const lot = snapshot.find((l) => l.id === id);
+  const eligible = lot ? eligibleLots(snapshot, lot, mode, today) : [];
+  const available = eligible.reduce((sum, l) => sum + l.remaining, 0);
+  const picks = allocate(eligible, Number(qty));
+  const current = lots.find((l) => l.id === id);
+  const stale =
+    lot &&
+    (!current ||
+      !current.remaining ||
+      pickKey(picks) !==
+        pickKey(
+          allocate(eligibleLots(lots, current, mode, today), Number(qty)),
+        ));
+  const total = picks.reduce((sum, p) => sum + p.qty * p.lot.price, 0);
   function change(m: string, n = 0) {
+    freeze(lots);
+    window.scrollTo(0, 0);
     set(m);
     select(n);
     count("1");
@@ -234,7 +303,15 @@ export function Stock({ s, busy, send }: Actions) {
         <article>
           <header>
             <h3>
-              {mode} {lot && " · " + lot.name + " · Lot #" + lot.id}
+              {mode}{" "}
+              {lot &&
+                " · " +
+                  lot.name +
+                  " · " +
+                  available +
+                  " " +
+                  lot.unit +
+                  " available"}
             </h3>
             <button className="plain" onClick={() => change("")}>
               Cancel
@@ -246,7 +323,13 @@ export function Stock({ s, busy, send }: Actions) {
             onSubmit={async (e) => {
               const values = form(e);
               if (
-                await send({ ...values, action: "stock", kind: mode, lot: id })
+                await send({
+                  ...values,
+                  action: "stock",
+                  kind: mode,
+                  lot: id,
+                  picks: pickKey(picks),
+                })
               ) {
                 change("");
                 notice(
@@ -299,7 +382,7 @@ export function Stock({ s, busy, send }: Actions) {
                   required
                   name="qty"
                   min={1}
-                  max={lot?.remaining || 1000000}
+                  max={lot ? Math.min(available, 1000000) : 1000000}
                   step={1}
                   value={qty}
                   onChange={(e) => count(e.target.value)}
@@ -319,17 +402,43 @@ export function Stock({ s, busy, send }: Actions) {
                 </label>
               )}
             </div>
-            {lot && (
-              <p className="notice">
-                {mode === "Sale"
-                  ? "Add " +
-                    pesos(lot.price * Number(qty)) +
-                    " to this patient’s bill."
-                  : "No charge."}{" "}
-                Remove {qty} {lot.unit} from stock.
-              </p>
-            )}
-            <button disabled={busy}>
+            {lot &&
+              (stale ? (
+                <p role="alert">
+                  Stock changed. Cancel and reopen this item to review the new
+                  batches.
+                </p>
+              ) : !picks.length ? (
+                <p role="alert">
+                  Enter a whole quantity within the available stock.
+                </p>
+              ) : (
+                <div className="pick-list" aria-live="polite">
+                  <b>
+                    {mode === "Discard"
+                      ? "Discard selected lot"
+                      : "Earliest expiry first"}
+                  </b>
+                  {picks.map(({ lot: l, qty: n }) => (
+                    <p key={l.id}>
+                      <strong>
+                        {n} {l.unit}
+                      </strong>{" "}
+                      · Lot #{l.id} {l.batch} ·{" "}
+                      {l.expiry
+                        ? displayDate(l.expiry)
+                        : "No expiry date — verify before use"}{" "}
+                      {mode === "Sale" && " · " + pesos(l.price * n)}
+                    </p>
+                  ))}
+                  <p>
+                    {mode === "Sale"
+                      ? "Add " + pesos(total) + " to this patient’s bill."
+                      : "No charge."}
+                  </p>
+                </div>
+              ))}
+            <button disabled={busy || (!receive && (stale || !picks.length))}>
               {mode === "Sale" ? "Record sale and charge" : "Record movement"}
             </button>
           </form>
@@ -337,8 +446,40 @@ export function Stock({ s, busy, send }: Actions) {
       )}
       <article>
         <h3>Stock by lot</h3>
-        {!lots.length && <p>No stock received yet.</p>}
-        {lots.map((l) => {
+        {lots.length > 0 && (
+          <>
+            <p>
+              Choose a range to filter available lots. Sales, free issues and
+              clinic use select the earliest expiry for the same item and unit.
+            </p>
+            <div className="expiry-filters">
+              <button
+                className="plain"
+                aria-pressed={!filter}
+                onClick={() => filterBy("")}
+              >
+                All lots · {lots.length}
+              </button>
+              {Object.entries(levels).map(([key, label]) => (
+                <button
+                  key={key}
+                  className={"expiry " + key}
+                  aria-pressed={filter === key}
+                  onClick={() => filterBy(key)}
+                >
+                  {label} ·{" "}
+                  {active.filter((l) => status(l).level === key).length}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {!lots.length ? (
+          <p>No stock received yet.</p>
+        ) : (
+          !visible.length && <p>No available lots in this range.</p>
+        )}
+        {visible.map((l) => {
           const expired = !!l.expiry && l.expiry < localDate();
           return (
             <div key={l.id} className="stock-row">
@@ -349,7 +490,13 @@ export function Stock({ s, busy, send }: Actions) {
                 <p>
                   Lot #{l.id} {l.batch}{" "}
                   {l.expiry && " · Expires " + displayDate(l.expiry)}{" "}
-                  {expired && " · Expired"}
+                  {l.remaining > 0 ? (
+                    <span className={"expiry " + status(l).level}>
+                      {status(l).label}
+                    </span>
+                  ) : (
+                    " · Out of stock"
+                  )}
                 </p>
                 <p>
                   Unit cost {pesos(l.cost)}{" "}
