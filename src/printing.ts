@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   defaultBranding,
+  forms,
+  rxField,
   documentTypes,
   emptyCredentials,
   type Branding,
@@ -104,6 +106,59 @@ export function saveBrand(db: DatabaseSync, c: Command, user: User) {
     JSON.stringify(brand),
   );
 }
+// Medicine payments settle their own order. General payments have no
+// per-charge allocation, so require agreement across the open balance.
+function receiptSigner(
+  db: DatabaseSync,
+  pid: number,
+  id: number,
+  start: number,
+  brand: Branding,
+) {
+  const order = db
+    .prepare("SELECT id FROM medicine_orders WHERE pid=? AND payment=?")
+    .get(pid, id);
+  const charges = order
+    ? [{ entryId: order.id, at: "" }]
+    : db
+        .prepare(
+          `
+ SELECT b.entryId,l.at FROM ledger l
+ LEFT JOIN bill_details b ON b.charge=l.id
+ WHERE l.pid=? AND l.id>? AND l.id<? AND l.amount>0
+ AND NOT EXISTS (SELECT 1 FROM medicine_orders m WHERE m.charge=l.id AND m.payment IS NOT NULL)
+ `,
+        )
+        .all(pid, start, id);
+  const linked =
+    db.prepare(`SELECT v.doctor FROM entries e JOIN visits v ON v.id=e.visit AND v.pid=e.pid
+ WHERE e.pid=? AND e.id=?`);
+  const sameDay = db.prepare(`SELECT DISTINCT v.doctor FROM visits v
+ JOIN entries e ON e.visit=v.id AND e.pid=v.pid
+ WHERE v.pid=? AND v.day=date(?,'localtime') AND e.at<=?
+ AND v.status IN ('Completed','In consultation')`);
+  let doctorId: number | undefined;
+  for (const charge of charges) {
+    const matches = charge.entryId
+      ? linked.all(pid, charge.entryId)
+      : sameDay.all(pid, charge.at, charge.at);
+    if (matches.length !== 1 || !matches[0].doctor) return {};
+    const candidate = Number(matches[0].doctor);
+    if (doctorId !== undefined && doctorId !== candidate) return {};
+    doctorId = candidate;
+  }
+  if (!doctorId) return {};
+  const doctor = db
+    .prepare("SELECT name,roles FROM users WHERE id=?")
+    .get(doctorId);
+  if (!doctor || !JSON.parse(String(doctor.roles)).includes("Doctor"))
+    return {};
+  return {
+    attendingDoctor: String(doctor.name),
+    credentials: brand.doctors[doctorId] || emptyCredentials,
+  };
+}
+
 export function printView(
   db: DatabaseSync,
   c: Command,
@@ -138,11 +193,32 @@ export function printView(
     Number.isSafeInteger(id) && id > 0,
     "There are no transactions to print.",
   );
+  const lines = clinical
+    ? db
+        .prepare(
+          "SELECT line,qty,unit,supplied,outcome FROM medicine_orders WHERE id=? AND pid=? ORDER BY line",
+        )
+        .all(id, pid)
+    : [];
+  const rx = lines[0];
+  const versionSource =
+    lines.length > 1
+      ? "rx-" + lines.map((l) => l.outcome || "Pending").join("|")
+      : rx && rx.outcome && rx.outcome !== "External"
+        ? "entry-released"
+        : rx?.outcome
+          ? "entry-external"
+          : source;
+  if (c.action === "printDocument" && c.rxStatus !== undefined)
+    check(
+      c.rxStatus === versionSource,
+      "Medicine supply changed. Preview the prescription again.",
+    );
   const saved = db
     .prepare(
       "SELECT version,content FROM printed_documents WHERE source=? AND pid=? AND id=?",
     )
-    .get(source, pid, id);
+    .get(versionSource, pid, id);
   let version = Number(
     saved?.version ||
       db.prepare("SELECT max(id) AS n FROM letterheads").get()?.n ||
@@ -165,6 +241,31 @@ export function printView(
         : "Clinical note";
     const data = JSON.parse(String(entry.data));
     delete data.file;
+    const original = data;
+    const rxItems = lines.map((rx) => {
+      const data: Record<string, string> = Object.fromEntries(
+        forms.Prescription.map((key) => [
+          key,
+          original[rxField(key, Number(rx.line))],
+        ]),
+      );
+      data.Quantity = rx.qty + " " + rx.unit;
+      const remaining = Number(rx.qty) - Number(rx.supplied);
+      data.Supply = !rx.outcome
+        ? "Pending clinic review · Confirm the remaining quantity before buying externally."
+        : [
+            Number(rx.supplied) > 0 &&
+              "Clinic supplied " +
+                rx.supplied +
+                " " +
+                rx.unit +
+                (rx.outcome === "Free issue" ? " (free)" : ""),
+            remaining > 0 && "Buy externally " + remaining + " " + rx.unit,
+          ]
+            .filter(Boolean)
+            .join(" · ");
+      return data;
+    });
     const credentials = JSON.parse(String(entry.roles)).includes("Doctor")
       ? brand.doctors[String(entry.actor)] || emptyCredentials
       : undefined;
@@ -178,7 +279,11 @@ export function printView(
       author: String(entry.name),
       credentials,
       visit: Number(entry.visit),
-      data: type === "Clinical note" ? { Entry: kind, ...data } : data,
+      data:
+        type === "Clinical note"
+          ? { Entry: kind, ...data }
+          : rxItems[0] || data,
+      ...(rxItems.length > 1 ? { rxItems } : {}),
     };
   } else {
     const payment = source === "receipt";
@@ -192,6 +297,12 @@ export function printView(
       last && (!payment || (Number(last.amount) < 0 && Number(last.id) === id)),
       "Choose a payment.",
     );
+    let balance = 0,
+      start = 0;
+    for (const row of rows) {
+      balance += Number(row.amount);
+      if (balance === 0 && Number(row.id) !== id) start = Number(row.id);
+    }
     doc = {
       id,
       pid,
@@ -199,7 +310,8 @@ export function printView(
       type: payment ? "Payment receipt" : "Statement",
       at: payment ? String(last.at) : new Date().toISOString(),
       author: payment ? String(last.name) : user.name,
-      balance: rows.reduce((n, x) => n + Number(x.amount), 0),
+      balance,
+      ...(payment ? receiptSigner(db, pid, id, start, brand) : {}),
       lines: (payment ? [last] : rows).map((x) => ({
         description: String(x.description),
         amount: Number(x.amount),
@@ -216,12 +328,18 @@ export function printView(
       );
     db.prepare(
       "INSERT INTO printed_documents(source,pid,id,version,content) VALUES(?,?,?,?,?)",
-    ).run(source, pid, id, version, JSON.stringify(doc));
+    ).run(versionSource, pid, id, version, JSON.stringify(doc));
   }
   return {
     doc,
     brand: { ...brand, doctors: {} },
     reprint: !!saved,
-    request: { action: "printDocument", pid, id, source },
+    request: {
+      action: "printDocument",
+      pid,
+      id,
+      source,
+      ...(rx ? { rxStatus: versionSource } : {}),
+    },
   };
 }

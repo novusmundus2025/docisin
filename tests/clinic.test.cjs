@@ -237,7 +237,11 @@ test("encrypted backups restore into a fresh clinic only and reject tampering", 
     kind: "Receive",
     product: "Demo",
     qty: 3,
-    unit: "box",
+    pack: "Box",
+    packSize: 100,
+    blisterSize: 10,
+    lowStock: 25,
+    unit: "tablet",
     cost: "10",
   });
   const branding = source.run({ action: "state" }).state.branding;
@@ -278,7 +282,10 @@ test("encrypted backups restore into a fresh clinic only and reject tampering", 
   assert.equal(restored.branding.name, "Backup example");
   assert.equal(target.run(printRequest).state.printView.reprint, true);
   assert.equal(restored.business.fees.Consultation, 45000);
-  assert.equal(restored.business.lots[0].remaining, 3);
+  assert.equal(restored.business.lots[0].remaining, 300);
+  assert.equal(restored.business.lots[0].blisterSize, 10);
+  assert.equal(restored.business.lots[0].packCost, 1000);
+  assert.equal(restored.business.lots[0].lowStock, 25);
 });
 test("old visits with identical names stay separate when upgraded", (t) => {
   const file = join(
@@ -580,6 +587,10 @@ test("prescribing never dispenses, and a sale posts one unpaid charge", (t) => {
     pid,
     visit,
     Medication: "Sample",
+    rxQty: 4,
+    rxUnit: "pack",
+    rxPlan: "Pending",
+    rxLot: lot,
     Strength: "Demo",
     Dose: "Demo",
     Route: "Demo",
@@ -680,6 +691,9 @@ test("letterhead, signed-by-hand documents and payment history retain the first 
     source: "receipt",
   };
   assert.ok(run({ ...receipt, id: charge.id }).error);
+  const printed = ok(receipt).printView.doc;
+  assert.equal(printed.attendingDoctor, first.doc.author);
+  assert.equal(printed.credentials.prc, "Demo");
   assert.equal(ok(receipt).printView.doc.balance, 30000);
   ok({ ...payment, amount: "100" });
   assert.equal(ok(receipt).printView.doc.balance, 30000);
@@ -827,4 +841,135 @@ test("FEFO splits sales, rejects stale picks and preserves lot-specific disposal
   });
   ok({ action: "stock", kind: "Discard", lot: expired, qty: 2 });
   assert.equal(ok(report).report.billed, 5000);
+});
+
+test("Payment receipts leave an ambiguous or missing attending doctor blank", (t) => {
+  const { ok, pid, cert } = businessFixture(t);
+  const receipt = () => {
+    const line = { action: "ledger", pid, description: "Visit", amount: "10" };
+    ok({ ...line, kind: "Charge" });
+    const id = ok({ ...line, kind: "Payment" }).charges[0].id;
+    return ok({ action: "previewDocument", source: "receipt", pid, id })
+      .printView.doc;
+  };
+  assert.equal(receipt().attendingDoctor, undefined);
+  ok(cert);
+  ok({ ...staff, roles: ["Doctor"] });
+  ok({ action: "logout" });
+  ok({ ...login, username: "assistant" });
+  ok({ action: "change", password: pw + "2" });
+  ok(cert);
+  const doc = receipt();
+  assert.equal(doc.attendingDoctor, undefined);
+  assert.equal(doc.credentials, undefined);
+});
+
+test("Box receipts, piece sales, low stock and medicine gross profit use dispensing units", (t) => {
+  const { ok, run, report, pid } = businessFixture(t);
+  const {
+    lowStock,
+    packBreakdown,
+    packChoices,
+  } = require("../build/packaging");
+  ok({ action: "enableInventory", sales: true });
+  const receive = {
+    action: "stock",
+    kind: "Receive",
+    product: "Fictional",
+    unit: "tablet",
+    pack: "Box",
+    packSize: 100,
+    blisterSize: 10,
+    lowStock: 985,
+    qty: 10,
+    cost: "500",
+    price: "8",
+    batch: "B",
+    expiry: "2099-04-12",
+  };
+  for (const delta of [
+    { packSize: 0 },
+    { packSize: 1.5 },
+    { blisterSize: 13 },
+    { unit: "Box" },
+    { lowStock: -1 },
+    { qty: 1000000 },
+  ])
+    assert.ok(run({ ...receive, ...delta }).error);
+  const lot = ok(receive).business.lots[0];
+  assert.deepEqual([lot.remaining, lot.cost, lot.price], [1000, 500, 800]);
+  assert.deepEqual(packChoices([lot]), [
+    ["Box × 100", 100],
+    ["Blister × 10", 10],
+  ]);
+  assert.equal(lowStock([lot], "2026-01-01").length, 0);
+  const sale = ok({ action: "stock", kind: "Sale", lot: lot.id, pid, qty: 15 });
+  const after = sale.business.lots[0];
+  assert.equal(after.remaining, 985);
+  assert.equal(packBreakdown(after), "9 boxes × 100 + 85 loose");
+  assert.equal(sale.charges[0].amount, 12000);
+  const r = ok(report).report;
+  assert.equal(r.stockCost, 7500);
+  assert.equal(r.medicineProfit, 4500);
+  assert.equal(
+    r.rows.find((x) => x.label.startsWith("Receive ·")).amount,
+    500000,
+  );
+  const expired = ok({
+    ...receive,
+    expiry: "2001-01-01",
+    batch: "Old",
+    lowStock: "",
+  }).business.lots;
+  assert.equal(lowStock(expired, "2026-01-01")[0].qty, 985);
+  const more = ok({ ...receive, packSize: 20, qty: 1, lowStock: "" }).business
+    .lots;
+  assert.equal(lowStock(more, "2026-01-01").length, 0);
+});
+
+test("Unpack converts the remaining boxes once, retaining historical costs and cents", (t) => {
+  const { ok, run, report, pid } = businessFixture(t);
+  ok({ action: "enableInventory", sales: true });
+  const lot = ok({
+    action: "stock",
+    kind: "Receive",
+    product: "Example",
+    unit: "box",
+    qty: 2,
+    cost: "10",
+    price: "18",
+    batch: "Test",
+    expiry: "2099-01-01",
+  }).business.lots[0];
+  const unpack = {
+    action: "stock",
+    kind: "Unpack",
+    lot: lot.id,
+    qty: 2,
+    packSize: 3,
+    unit: "capsule",
+    price: "5",
+  };
+  const sale = { action: "stock", kind: "Sale", pid, lot: lot.id, qty: 1 };
+  ok(sale);
+  assert.ok(run(unpack).error);
+  const state = ok({ ...unpack, qty: 1 });
+  assert.equal(state.business.lots.length, 1);
+  const newer = state.business.lots[0];
+  assert.deepEqual(
+    [newer.remaining, newer.batch, newer.expiry, newer.packCost],
+    [3, "Test", "2099-01-01", 1000],
+  );
+  assert.ok(run({ ...unpack, qty: 1 }).error);
+  assert.ok(run({ ...unpack, qty: 3, lot: newer.id }).error);
+  assert.equal(ok(report).report.stockCost, 1000);
+  for (let i = 0; i < 3; i++) ok({ ...sale, lot: newer.id });
+  const final = ok(report).report;
+  assert.equal(final.stockCost, 2000);
+  assert.equal(final.medicineProfit, 1300);
+  assert.equal(
+    final.rows.filter((r) => r.label.startsWith("Receive ·")).length,
+    1,
+  );
+  assert.ok(run({ ...sale, lot: newer.id }).error);
 });

@@ -23,7 +23,30 @@ export type Visit = {
   time: string;
   status: string;
 };
+export type MedicineOrder = {
+  line: number;
+  multiple: boolean;
+  id: number;
+  pid: number;
+  medicine: string;
+  strength: string;
+  product: string;
+  unit: string;
+  qty: number;
+  plan: string;
+  outcome: string | null;
+  supplied: number | null;
+  author: string;
+  at: string;
+  closed: string | null;
+  releasedBy: string | null;
+  batches: string | null;
+  payment: number | null;
+};
 export type State = {
+  multiRx?: boolean;
+  medicines?: MedicineOrder[];
+  dispensingLots?: Lot[];
   live?: LiveInfo;
   branding?: Branding;
   printView?: PrintView;
@@ -102,6 +125,9 @@ export const demographics = [
   "Senior / PWD ID",
   "Email",
 ];
+export function rxField(name: string, line: number) {
+  return line === 1 ? name : line + ". " + name;
+}
 export const forms: Record<string, string[]> = {
   History: [
     "Allergies and reactions",
@@ -181,6 +207,11 @@ export const clinicalService: Record<string, Service> = {
   Referral: "Referral",
 };
 export type Lot = {
+  pack?: string;
+  packSize?: number;
+  blisterSize?: number;
+  packCost?: number;
+  lowStock?: number | null;
   id: number;
   name: string;
   unit: string;
@@ -191,6 +222,7 @@ export type Lot = {
   batch: string;
 };
 export type Business = {
+  packaging?: boolean;
   fees: Partial<Record<Service, number>>;
   inventory: boolean;
   sales: boolean;
@@ -209,6 +241,7 @@ export type RangeReport = {
   billed: number;
   received: number;
   stockCost?: number;
+  medicineProfit?: number;
   expenses?: number;
   salaries?: number;
   generated: string;
@@ -301,6 +334,8 @@ export type PrintData = {
   dob?: string;
   at: string;
   author: string;
+  rxItems?: Record<string, string>[];
+  attendingDoctor?: string;
   credentials?: Credentials;
   data?: Record<string, string>;
   balance?: number;
@@ -319,7 +354,18 @@ export type LiveInfo = {
   revision: number;
   ip?: string;
   addresses?: string[];
+  advertising?: boolean;
+  backup?: boolean;
+  route?: "lan" | "bluetooth" | "local";
+  notes?: { at: string; text: string }[];
+  localUntil?: number;
+  storageError?: boolean;
+  ports?: string[];
+  saved?: { id: string; name: string; ip: string }[];
+  nearby?: { name: string; ip: string }[];
   invite?: string;
+  androidQR?: string;
+  pending?: { id: string; name: string; code: string; until: number };
   expires?: number;
   devices?: { id: string; name: string }[];
 };

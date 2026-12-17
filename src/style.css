@@ -975,3 +975,492 @@ article header .row {
   background: #e9edf2;
   color: #414d61;
 }
+
+.android-pair {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin: 16px 0;
+}
+.android-pair svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  background: white;
+}
+.android-pair code {
+  font: 700 26px monospace;
+  letter-spacing: 4px;
+  color: #146757;
+}
+.welcome .android-pair {
+  justify-items: stretch;
+}
+.clinic-options {
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid #d5e6e4;
+  border-radius: 14px;
+  background: #f5fbfa;
+  overflow-wrap: anywhere;
+}
+.clinic-options p {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 8px 0;
+}
+.clinic-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.clinic-choice button.link {
+  margin: 0;
+  width: auto;
+  flex-shrink: 0;
+}
+.clinic-choice button.plain {
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.clinic-choice small {
+  display: block;
+  font-size: 11px;
+}
+.clinic-options button[aria-pressed="true"] {
+  outline: 2px solid #15867d;
+}
+.switch-clinic {
+  margin: 8px 12px;
+  font-size: 13px;
+}
+.clinic-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.clinic-heading .switch-clinic {
+  padding: 4px 9px;
+  min-height: 28px;
+  margin: 0;
+}
+.connection-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin: 12px 0;
+}
+.connection-modes button {
+  padding: 7px 3px;
+  font-size: 13px;
+  min-height: 44px;
+  margin: 0;
+}
+.live-status.bluetooth {
+  background: #deecff;
+  color: #164e8a;
+}
+.emergency {
+  background: #fff1da;
+  color: #7c3909;
+  padding: 16px;
+  border-radius: 12px;
+  margin: 12px 0;
+}
+.emergency summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.emergency p,
+.backup-select p {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 10px 0;
+}
+.saved-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.emergency > div {
+  border-top: 1px solid #d9a979;
+  padding: 14px 0;
+}
+.emergency textarea {
+  min-height: 96px;
+}
+.backup-select {
+  margin: 12px 0;
+  border-top: 1px solid #d5e6e4;
+  padding-bottom: 6px;
+}
+
+.quick-access select,
+.quick-access input {
+  width: 100%;
+  display: block;
+  margin-top: 6px;
+  min-height: 40px;
+}
+.quick-access label {
+  display: block;
+  margin-top: 12px;
+}
+.rx-fields,
+.rx-card {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid #cde3de;
+  background: #f6fbf9;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.rx-fields p,
+.rx-card p {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 6px 0;
+}
+.rx-card header {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.rx-card button,
+.invite button {
+  margin-top: 10px;
+}
+.rx-card .check {
+  line-height: 1.5;
+}
+.rx-fields .pair label,
+.rx-card .pair label {
+  min-width: 0;
+}
+
+.guided-field {
+  min-width: 0;
+}
+.guided-field select:invalid {
+  color: #546b73;
+}
+.guided-field option {
+  color: #17313c;
+}
+.guided-field label + label {
+  margin-top: 10px;
+}
+form :is(input, textarea)::placeholder {
+  color: #607680;
+}
+.rx-fields input[readonly] {
+  background: #edf4f3;
+}
+
+/* Keep actions large enough to tap when the header wraps. */
+@media screen {
+  .desk main > header .row { max-width: 100%; min-width: 0; flex-wrap: wrap; }
+  .desk main > header .row button,
+  .overlay .dialog-footer .row button {
+    flex: 0 1 auto;
+    min-width: min-content;
+    max-width: 100%;
+    height: auto;
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .overlay .dialog-footer .row { flex-wrap: wrap; }
+  .overlay .dialog-body { min-height: 100px; overscroll-behavior: auto; }
+  dialog.overlay { max-height: 94dvh; overflow: auto; }
+}
+@media screen and (max-height: 480px) {
+  .overlay form { max-height: none; }
+  .overlay .dialog-body { overflow: visible; min-height: 0; }
+  dialog.overlay { scroll-padding-block: 12px; }
+}
+
+/* Offline camera and batch confirmation */
+dialog.codeReader {
+  width: min(94vw, 500px);
+  max-height: 94dvh;
+  overflow: auto;
+  margin: auto;
+  padding: 16px;
+  border: 0;
+  border-radius: 16px;
+  color: #172927;
+  background: white;
+  box-sizing: border-box;
+}
+dialog.codeReader::backdrop { background: #10282499; }
+.codeReader .scanHead, .codeReader .scanTools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.codeReader .scanHead { position: sticky; top: 0; background: white; }
+.codeReader strong { font-size: 18px; }
+.codeReader video { width: 100%; max-height: 49dvh; object-fit: contain; background: #142322; border-radius: 10px; margin: 8px 0; }
+.codeReader p { margin: 10px 0; font-size: 15px; }
+.codeReader output { display: block; font-size: 21px; font-weight: 650; overflow-wrap: anywhere; }
+.codeReader [hidden] { display: none !important; }
+.codeReader button, button.scanBatch { min-height: 42px; height: auto; padding: 9px 14px; color: #174b42; background: #e5f2ef; border: 0; border-radius: 9px; font-size: 14px; }
+.codeReader .applyCode,.codeReader .retryCode { width: 100%; margin-top: 10px; }
+.codeReader .applyCode, .codeReader button[aria-pressed=true] { background: #096355; color: white; }
+button.scanBatch { margin: 8px 0; }
+
+/* Shared workspace controls. Keep all screen-only treatments off printed records. */
+@media screen {
+  :root {
+    --ui-ink: #182e35;
+    --ui-text: #425860;
+    --ui-line: #dce5e6;
+    --ui-bg: #f4f7f8;
+    --ui-rail: clamp(194px, 16vw, 220px);
+    --ui-accent: #087369;
+    --ui-soft: #e3f4ef;
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  .sectionStrip { min-width: 0; width: 100%; }
+  .sectionStrip .sectionList {
+    display: flex;
+    flex-flow: column nowrap;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: auto;
+    background: transparent;
+    border: none;
+  }
+  .workspaceNav .sectionStrip .sectionList > button {
+    display: flex;
+    flex: none;
+    flex-direction: row;
+    width: 100%;
+    min-height: 44px;
+    height: auto;
+    padding: 10px 12px;
+    gap: 11px;
+    font: 550 14px/1.32 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: var(--ui-text);
+    justify-content: flex-start;
+    text-align: left;
+    border-radius: 10px;
+    border: 0;
+    background: transparent;
+    margin: 0;
+  }
+  .workspaceNav .sectionStrip .sectionList > button:hover { background: var(--ui-bg); color: var(--ui-ink); }
+  .workspaceNav .sectionStrip .sectionList > button[aria-current="page"] {
+    color: var(--ui-accent);
+    background: var(--ui-soft);
+    font-weight: 700;
+    box-shadow: inset 3px 0 var(--ui-accent);
+  }
+  .workspaceNav .sectionStrip .sectionList > button svg {
+    display: block;
+    width: 19px;
+    height: 19px;
+    flex: none;
+    stroke-width: 1.85;
+  }
+  .workspaceNav .sectionStrip > button.sectionStep { display: none; }
+  .workspaceNav .sectionStrip button:focus-visible { outline-offset: -3px; }
+  body :is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 3px solid var(--ui-accent);
+    outline-offset: 2px;
+  }
+  body :is(input, select, textarea):user-invalid { border-color: #b33432; }
+  body :is(input, select, textarea, button) { scroll-margin-block: 8px; }
+  .quick-access label { color: var(--ui-ink); font-size: 14px; font-weight: 600; line-height: 1.4; }
+  .quick-access :is(input, select) {
+    box-sizing: border-box;
+    min-height: 46px;
+    border-radius: 10px;
+    border: 1px solid #bfcfd1;
+    padding-inline: 12px;
+    background-color: white;
+    color: var(--ui-ink);
+    font-size: 16px;
+  }
+  .quick-access .loginHint { color: var(--ui-text); font-size: 13px; line-height: 1.45; margin: 8px 0 0; }
+  .quick-access input[inputmode=numeric]:not(:placeholder-shown) { letter-spacing: .24em; }
+  body :is(.dialog, dialog, [role="dialog"]) button[aria-label="Close"] {
+    min-width: 42px;
+    min-height: 42px;
+    border-radius: 10px;
+    background: var(--ui-bg);
+    color: var(--ui-text);
+  }
+  body :is(.dialog, dialog, [role="dialog"]) button[aria-label="Close"]:hover { background: var(--ui-soft); color: var(--ui-accent); }
+  body :is(.dialog, dialog, [role="dialog"]) button.primary { min-height: 44px; border-radius: 10px; }
+  body :is(dialog, [role="dialog"]) { border-radius: 18px; }
+  body button:disabled { cursor: not-allowed; }
+}
+@media screen and (max-width: 1059px) {
+  .workspaceNav .sectionStrip {
+    display: flex;
+    gap: 2px;
+    align-items: center;
+    flex: none;
+    width: 100%;
+    padding-block: 4px;
+    box-sizing: border-box;
+  }
+  .workspaceNav .sectionStrip .sectionList {
+    flex-direction: row;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    flex: 1;
+    gap: 3px;
+    scrollbar-width: none;
+  }
+  .workspaceNav .sectionList::-webkit-scrollbar { display: none; }
+  .workspaceNav .sectionStrip:has(> .sectionStep:last-child:enabled) .sectionList {
+    mask-image: linear-gradient(to right, black calc(100% - 16px), transparent);
+    scroll-padding-inline-end: 16px;
+  }
+  .workspaceNav .sectionStrip .sectionList > button {
+    white-space: nowrap;
+    width: auto;
+    padding: 9px 12px;
+    min-height: 44px;
+    font-size: 14px;
+    gap: 7px;
+  }
+  .workspaceNav .sectionStrip .sectionList > button[aria-current="page"] {
+    box-shadow: inset 0 -3px var(--ui-accent);
+  }
+  .workspaceNav .sectionStrip > button.sectionStep {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    min-width: 36px;
+    height: 44px;
+    flex: none;
+    margin: 0;
+    padding: 0;
+    color: var(--ui-accent);
+    background: transparent;
+    border: 0;
+    border-radius: 9px;
+  }
+  .workspaceNav .sectionStep::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 2px 2px 0 0;
+    transform: rotate(-135deg);
+  }
+  .workspaceNav .sectionStep:last-child::before { transform: rotate(45deg); }
+  .workspaceNav .sectionStep:disabled { opacity: .28; }
+  .workspaceNav .sectionStep:enabled:hover { background: var(--ui-soft); }
+  .workspaceNav .sectionStrip:has(> .sectionStep:first-child:disabled):has(> .sectionStep:last-child:disabled) > .sectionStep { visibility: hidden; }
+}
+@media screen and (prefers-reduced-motion: reduce) {
+  body :is(button,input,select,.sectionList) { transition: none; scroll-behavior: auto; }
+}
+@media screen {
+  .desk { grid-template-columns: var(--ui-rail) minmax(0,1fr); background: var(--ui-bg); }
+  .desk nav.workspaceNav { padding: 22px 13px 16px; border-color: var(--ui-line); gap: 0; }
+  .desk nav.workspaceNav .brand { margin: 0 5px 23px; font-size: 21px; min-height: 43px; letter-spacing: -.7px; }
+  .desk nav.workspaceNav .brand i { height: 36px; width: 36px; border-radius: 11px; }
+  .desk nav.workspaceNav footer { color: var(--ui-ink); gap: 6px; }
+  .desk nav.workspaceNav footer button { width: 44px; height: 44px; padding: 0; justify-content: center; color: var(--ui-text); }
+  .desk main { padding: 28px clamp(18px, 2.35vw, 40px); }
+  .desk main > header h2 { font-size: 28px; color: var(--ui-ink); }
+  .desk article { border-radius: 15px; }
+  .desk .finder input { min-height: 44px; }
+  .desk .finder:focus-within { outline: 2px solid var(--ui-accent); }
+  .desk .finder input:focus-visible { outline: none; }
+}
+@media screen and (max-width: 1059px) {
+  .desk { display: block; }
+  .desk nav.workspaceNav { background: white; border-bottom: 1px solid var(--ui-line); display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; width: 100%; height: auto; position: static; padding: 6px 8px 0; gap: 0; }
+  .desk nav.workspaceNav .brand { font-size: 19px; gap: 7px; margin: 0 6px; }
+  .desk nav.workspaceNav .brand i { width: 33px; height: 33px; }
+  .desk nav.workspaceNav footer { margin: 0; padding: 0; border: 0; justify-self: end; min-width: 0; }
+  .desk nav.workspaceNav footer div { min-width: 0; }
+  .desk nav.workspaceNav footer b { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .desk nav.workspaceNav footer p { display: none; }
+  .desk nav.workspaceNav .sectionStrip { grid-row: 2; grid-column: 1/-1; }
+  .desk main { padding: 18px 14px; }
+  .desk main > header h2 { font-size: 24px; }
+}
+
+@media screen and (max-width: 760px) {
+  .desk main .stats { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+  .desk main .stats article { min-height: 86px; padding: 14px; }
+  .desk main > header .row { display: grid; grid-template-columns: repeat(auto-fit,minmax(122px,1fr)); width: 100%; }
+  .desk main > header .row:empty { display: none; }
+  .desk main > header .row button { width: 100%; }
+  .desk nav.workspaceNav footer button { display: flex; }
+}
+.desk nav.workspaceNav .brand i img { max-width: 100%; height: auto; }
+
+@media screen and (max-width: 440px) {
+  .desk main > header .row button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .desk main > header .row { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+
+/* The first rendered screen (including a startup error) replaces the loader. */
+#root:not(:empty) + .appLaunch { display: none; }
+.appLaunch {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  background: var(--ui-bg, #f5f8f8);
+  color: #193333;
+  font: 15px system-ui, sans-serif;
+  pointer-events: none;
+}
+.appLaunch > svg {
+  box-sizing: border-box;
+  width: 64px;
+  height: 64px;
+  padding: 14px;
+  border-radius: 19px;
+  background: var(--ui-accent);
+  color: white;
+  box-shadow: 0 7px 18px #1538351c;
+}
+.appLaunch > strong { font-size: 24px; letter-spacing: -.8px; }
+.appLaunch > span { color: #526668; }
+.appLaunch::after {
+  content: "";
+  width: 144px;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 4px;
+  background: linear-gradient(var(--ui-accent), var(--ui-accent)) center / 40% 100% no-repeat #d6e3e4;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .appLaunch::after { animation: launchProgress 950ms ease-in-out infinite alternate; }
+  dialog[open], [role="dialog"][aria-modal="true"], .welcome, .phoneWelcome, .auth, .signin {
+    animation: surfaceEnter 150ms ease-out;
+  }
+  button:enabled:active { scale: .98; }
+  .sectionList button[aria-current="page"] { animation: surfaceEnter 130ms ease-out; }
+}
+@keyframes launchProgress {
+  from { background-position: left; }
+  to { background-position: right; }
+}
+@keyframes surfaceEnter {
+  from { opacity: .65; translate: 0 3px; }
+  to { opacity: 1; translate: 0 0; }
+}

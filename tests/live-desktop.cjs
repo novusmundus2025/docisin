@@ -37,6 +37,7 @@ async function main() {
   await host.click("Create clinic");
   await host.fill({ username: "owner", password: pw });
   await host.click("Sign in");
+  await host.click("Not now");
   await host.click("Staff");
   await host.click("Add staff");
   await host.fill({
@@ -49,7 +50,14 @@ async function main() {
   await host.w.locator('input[value="Secretary"]').check();
   await host.click("Create account");
   await host.click("Live sharing");
-  const ip = await host.w.locator("main select").inputValue();
+  const ip = await host.w.getByLabel("Local network address").inputValue();
+  await host.w
+    .getByRole("combobox", { name: "Connection" })
+    .selectOption({ label: "Bluetooth" });
+  await host.w.getByLabel("Incoming Bluetooth port").waitFor();
+  await host.w
+    .getByRole("combobox", { name: "Connection" })
+    .selectOption({ label: "Automatic" });
   await host.click("Start sharing");
   const code = await host.w.locator(".invite code").innerText();
   const remote = await launch();
@@ -61,6 +69,7 @@ async function main() {
   await remote.w.getByText("Set a new password").waitFor();
   await remote.fill({ password: pw + "2", confirm: pw + "2" });
   await remote.click("Save password");
+  await remote.click("Not now");
   await host.w.getByText("Reception desktop", { exact: true }).waitFor();
   await host.w.screenshot({ path: "build/hosting.png" });
   await host.click("Patients");
@@ -79,12 +88,59 @@ async function main() {
   await remote.w.getByText("Demo Live", { exact: true }).waitFor();
   await remote.w.screenshot({ path: "build/shared-queue.png" });
   await host.click("Live sharing");
+  remote.w.once("dialog", (d) => d.accept());
+  await remote.click("Switch clinic");
+  const saved = remote.w.getByRole("button", { name: /Test Clinic/ });
+  await saved.waitFor();
+  await remote.w.screenshot({
+    path: "build/choose-clinic.png",
+    fullPage: true,
+  });
+  await saved.click();
+  await remote.w.getByText("Welcome back").waitFor();
+  await remote.fill({ username: "reception", password: pw + "2" });
+  await remote.click("Sign in");
+  await remote.click("Not now");
+  await remote.w.getByText("Demo Live", { exact: true }).waitFor();
+  await host.click("Stop sharing");
+  await remote.w.bringToFront();
+  await remote.w
+    .getByLabel("Emergency note")
+    .fill("Check sample transaction", { timeout: 30000 });
+  await remote.click("Save on this device");
+  await remote.w.getByText(/1 saved for review/).waitFor();
+  await remote.w.screenshot({
+    path: "build/local-emergency.png",
+    fullPage: true,
+  });
+  await remote.click("Disconnect");
+  await host.click("Start sharing");
+  const nextCode = await host.w.locator(".invite code").innerText();
+  await remote.click("Join a clinic");
+  await remote.fill({ ip, code: nextCode, device: "Reception desktop" });
+  await remote.click("Connect to host");
+  await remote.fill({ username: "reception", password: pw + "2" });
+  await remote.click("Sign in");
+  await remote.click("Not now");
+  await remote.w
+    .locator("summary")
+    .filter({ hasText: /local note/ })
+    .click();
+  await remote.w.getByText("Check sample transaction").waitFor();
+  remote.w.once("dialog", (d) => d.accept());
+  await remote.click("Mark reviewed and remove");
+  await remote.w
+    .getByText("Check sample transaction")
+    .waitFor({ state: "detached" });
   await host.click("Revoke");
+  await remote.w.bringToFront();
   await remote.w.getByText("Connection lost").waitFor();
   await remote.click("Disconnect");
   await remote.w.getByRole("button", { name: "Create clinic" }).waitFor();
   await host.click("Stop sharing");
-  await host.w.getByText("Start sharing").waitFor();
+  await host.w
+    .getByRole("button", { name: "Start sharing", exact: true })
+    .waitFor();
   console.log(
     "Desktop pairing, separate staff login, live changes, revocation and local clinic isolation passed",
   );

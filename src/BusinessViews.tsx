@@ -1,3 +1,12 @@
+import { scanBatch } from "./scanner";
+import { GuidedField, units as dispensingUnits } from "./GuidedField";
+import {
+  lowStock,
+  packBreakdown,
+  packChoices,
+  packTypes,
+  packageName,
+} from "./packaging";
 import { allocate, eligibleLots, expiryStatus, pickKey } from "./expiry";
 import { useState, type FormEvent } from "react";
 import { ArrowDownToLine, Printer, Plus } from "lucide-react";
@@ -40,6 +49,7 @@ function Amount({
       <input
         type="number"
         name={name}
+        placeholder="0.00"
         defaultValue={value}
         min={free ? 0 : 0.01}
         max={99999999.99}
@@ -143,7 +153,9 @@ export function ChargeFields({ b, item }: { b: Business; item?: Item }) {
             name="description"
             required={category === "Other"}
             maxLength={150}
-            placeholder={category}
+            placeholder={
+              category === "Other" ? "Describe the service or charge" : category
+            }
           />
         </label>
       )}
@@ -227,11 +239,18 @@ export function ExpiryAlert({
   const upcoming = active.filter(
     (l) => l.expiry >= today && expiryStatus(l.expiry, today).level !== "fresh",
   ).length;
-  if (!expired && !upcoming) return null;
+  const low = lowStock(lots, today);
+  if (!expired && !upcoming && !low.length) return null;
   return (
     <div className="expiry-alert">
       <div>
-        <b>Stock expiry</b>
+        <b>{low.length ? "Inventory alerts" : "Stock expiry"}</b>
+        {!!low.length && (
+          <p>
+            Low stock · {low.length} {low.length === 1 ? "item" : "items"} at or
+            below the reorder level
+          </p>
+        )}
         <p>
           {expired} expired · {upcoming} {upcoming === 1 ? "lot" : "lots"}{" "}
           expiring within 90 days
@@ -243,6 +262,198 @@ export function ExpiryAlert({
     </div>
   );
 }
+function Receiving({
+  old,
+  sales,
+  packaging,
+}: {
+  old?: Lot;
+  sales: boolean;
+  packaging: boolean;
+}) {
+  const [pack, setPack] = useState(
+    old ? packageName(old.unit) || old.unit : "",
+  );
+  const [size, setSize] = useState("");
+  const [unit, setUnit] = useState("");
+  const [qty, count] = useState(String(old?.remaining || 1));
+  const [cost, setCost] = useState(old ? String(old.cost / 100) : "");
+  const factor = pack ? Number(size) : 1;
+  const units = Number(qty) * factor;
+  const unitCost = Number(cost) / factor;
+  const label = unit.trim() || "piece";
+  return (
+    <>
+      {old && (
+        <p className="notice">
+          Convert all {old.remaining} {old.unit} in lot #{old.id} {old.batch}.
+          Batch, expiry and past transactions stay unchanged. Check the physical
+          count before confirming.
+        </p>
+      )}
+      <div className="pair">
+        {!old && (
+          <>
+            <label>
+              Item name
+              <input
+                name="product"
+                required
+                maxLength={90}
+                placeholder="Include strength and formulation"
+              />
+            </label>
+            {packaging && (
+              <GuidedField
+                name="pack"
+                label="Receive as"
+                required={false}
+                options={packTypes}
+                prompt="Individual units"
+                custom="Package name, e.g. carton"
+                customLabel="Custom package"
+                maxLength={30}
+                onValue={setPack}
+                onChoice={() => {
+                  setSize("");
+                  setCost("");
+                  count("1");
+                }}
+              />
+            )}
+            <label>
+              Batch
+              <input
+                name="batch"
+                placeholder="Batch or lot number"
+                maxLength={50}
+              />
+            </label>
+              <button className="scanBatch" type="button"
+                onClick={e=>scanBatch(e.currentTarget.form?.querySelector('input[name=batch]') ?? null)}>
+                Scan QR or barcode
+              </button>
+            <label>
+              Expiry date
+              <input type="date" name="expiry" />
+            </label>
+          </>
+        )}
+        <GuidedField
+          label="Dispensing unit"
+          name="unit"
+          options={dispensingUnits}
+          prompt="Select a unit"
+          custom="Enter the smallest unit released"
+          onValue={setUnit}
+          maxLength={30}
+        />
+        <label>
+          {old ? "Packages remaining" : pack ? "Packages received" : "Quantity"}
+          <input
+            name="qty"
+            type="number"
+            min="1"
+            max="1000000"
+            required
+            readOnly={!!old}
+            value={qty}
+            onChange={(e) => count(e.target.value)}
+          />
+        </label>
+        {pack && (
+          <label>
+            Pieces per {pack.toLowerCase()}
+            <input
+              type="number"
+              min="2"
+              max="1000000"
+              required
+              value={size}
+              name="packSize"
+              placeholder="Units in one package"
+              onChange={(e) => setSize(e.target.value)}
+            />
+          </label>
+        )}
+        {pack && pack.toLowerCase() !== "blister" && (
+          <label>
+            Pieces per blister (optional)
+            <input
+              type="number"
+              min="2"
+              max="1000000"
+              name="blisterSize"
+              placeholder="Only for inner blisters"
+            />
+          </label>
+        )}
+        <label>
+          Cost per {pack.toLowerCase() || label} (₱)
+          <input
+            type="number"
+            name="cost"
+            placeholder="0.00"
+            min="0"
+            max="99999999.99"
+            step=".01"
+            inputMode="decimal"
+            required
+            readOnly={!!old}
+            value={cost}
+            onChange={(e) => setCost(e.target.value)}
+          />
+        </label>
+        {sales && (
+          <Amount
+            name="price"
+            label={"Sale price per " + label + " (₱)"}
+            free
+            value={0}
+          />
+        )}
+        {packaging && (
+          <label>
+            Low-stock alert in dispensing units
+            <input
+              type="number"
+              min="0"
+              max="1000000"
+              name="lowStock"
+              placeholder="Keep previous level or 0"
+            />
+          </label>
+        )}
+      </div>
+      {pack && Number.isInteger(factor) && factor > 1 && units > 0 && (
+        <div className="pick-list" aria-live="polite">
+          <b>
+            {qty} × {factor} = {units.toLocaleString("en-PH")} {label}
+          </b>
+          {cost !== "" && (
+            <p>
+              {pesos(Number(cost) * Number(qty) * 100)} total cost ·{" "}
+              {new Intl.NumberFormat("en-PH", {
+                style: "currency",
+                currency: "PHP",
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 6,
+              }).format(unitCost)}{" "}
+              per {label}
+            </p>
+          )}
+        </div>
+      )}
+      {old && (
+        <label className="check">
+          <input type="checkbox" required />I verified the package size and
+          remaining quantity.
+        </label>
+      )}
+    </>
+  );
+}
+
 export function Stock({ s, busy, send }: Actions) {
   const b = s.business!,
     lots = b.lots || [];
@@ -251,6 +462,7 @@ export function Stock({ s, busy, send }: Actions) {
     [qty, count] = useState("1"),
     [result, notice] = useState("");
   const [filter, filterBy] = useState("");
+  const [factor, setFactor] = useState(1);
   const [snapshot, freeze] = useState<Lot[]>([]);
   const today = localDate();
   const status = (l: Lot) => expiryStatus(l.expiry, today);
@@ -267,26 +479,29 @@ export function Stock({ s, busy, send }: Actions) {
   const lot = snapshot.find((l) => l.id === id);
   const eligible = lot ? eligibleLots(snapshot, lot, mode, today) : [];
   const available = eligible.reduce((sum, l) => sum + l.remaining, 0);
-  const picks = allocate(eligible, Number(qty));
+  const units = Number.isInteger(Number(qty)) ? Number(qty) * factor : 0;
+  const picks = allocate(eligible, units);
+  const choices = packChoices(eligible);
+  const low = lowStock(lots, today);
   const current = lots.find((l) => l.id === id);
   const stale =
     lot &&
     (!current ||
       !current.remaining ||
       pickKey(picks) !==
-        pickKey(
-          allocate(eligibleLots(lots, current, mode, today), Number(qty)),
-        ));
+        pickKey(allocate(eligibleLots(lots, current, mode, today), units)));
   const total = picks.reduce((sum, p) => sum + p.qty * p.lot.price, 0);
   function change(m: string, n = 0) {
     freeze(lots);
+    setFactor(1);
     window.scrollTo(0, 0);
     set(m);
     select(n);
     count("1");
     notice("");
   }
-  const receive = mode === "Receive";
+  const unpack = mode === "Unpack";
+  const receive = mode === "Receive" || unpack;
   return (
     <>
       <header>
@@ -304,14 +519,16 @@ export function Stock({ s, busy, send }: Actions) {
           <header>
             <h3>
               {mode}{" "}
-              {lot &&
-                " · " +
-                  lot.name +
+              {unpack
+                ? lot?.name
+                : lot &&
                   " · " +
-                  available +
-                  " " +
-                  lot.unit +
-                  " available"}
+                    lot.name +
+                    " · " +
+                    available +
+                    " " +
+                    lot.unit +
+                    " available"}
             </h3>
             <button className="plain" onClick={() => change("")}>
               Cancel
@@ -325,6 +542,7 @@ export function Stock({ s, busy, send }: Actions) {
               if (
                 await send({
                   ...values,
+                  qty: receive ? values.qty : units,
                   action: "stock",
                   kind: mode,
                   lot: id,
@@ -340,69 +558,63 @@ export function Stock({ s, busy, send }: Actions) {
               }
             }}
           >
-            <div className="pair">
-              {receive && (
-                <>
+            {receive ? (
+              <Receiving
+                old={unpack ? lot : undefined}
+                sales={b.sales}
+                packaging={!!b.packaging}
+              />
+            ) : (
+              <div className="pair">
+                {!!choices.length && (
                   <label>
-                    Item name
-                    <input name="product" required maxLength={90} />
+                    Quantity in
+                    <select
+                      value={factor}
+                      onChange={(e) => {
+                        setFactor(Number(e.target.value));
+                        count("1");
+                      }}
+                    >
+                      <option value={1}>{lot?.unit}</option>
+                      {choices.map(([name, n]) => (
+                        <option key={name} value={n}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
                   </label>
-                  <label>
-                    Unit
-                    <input
-                      name="unit"
-                      required
-                      placeholder="Box, piece, pack"
-                      maxLength={30}
-                    />
-                  </label>
-                  <label>
-                    Batch
-                    <input name="batch" maxLength={50} />
-                  </label>
-                  <label>
-                    Expiry date
-                    <input type="date" name="expiry" />
-                  </label>
-                  <Amount name="cost" label="Cost per unit (₱)" free />
-                  {b.sales && (
-                    <Amount
-                      name="price"
-                      label="Sale price per unit (₱)"
-                      free
-                      value={0}
-                    />
-                  )}
-                </>
-              )}
-              <label>
-                Quantity
-                <input
-                  type="number"
-                  required
-                  name="qty"
-                  min={1}
-                  max={lot ? Math.min(available, 1000000) : 1000000}
-                  step={1}
-                  value={qty}
-                  onChange={(e) => count(e.target.value)}
-                />
-              </label>
-              {(mode === "Sale" || mode === "Free issue") && (
+                )}
                 <label>
-                  Patient
-                  <select name="pid" required defaultValue="">
-                    <option value="">Select a patient</option>
-                    {s.patients?.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} · {code(p.id)}
-                      </option>
-                    ))}
-                  </select>
+                  Quantity
+                  <input
+                    type="number"
+                    required
+                    name="qty"
+                    min={1}
+                    max={Math.floor(Math.min(available, 1000000) / factor)}
+                    step={1}
+                    value={qty}
+                    onChange={(e) => count(e.target.value)}
+                  />
                 </label>
-              )}
-            </div>
+                {(mode === "Sale" || mode === "Free issue") && (
+                  <label>
+                    Patient
+                    <select name="pid" required defaultValue="">
+                      <option value="">Select a patient</option>
+                      {s.patients?.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} · {code(p.id)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+            )}
             {lot &&
+              !receive &&
               (stale ? (
                 <p role="alert">
                   Stock changed. Cancel and reopen this item to review the new
@@ -419,6 +631,12 @@ export function Stock({ s, busy, send }: Actions) {
                       ? "Discard selected lot"
                       : "Earliest expiry first"}
                   </b>
+                  {factor > 1 && (
+                    <p>
+                      {qty} × {factor} = {units} {lot.unit} · Check the actual
+                      batches below.
+                    </p>
+                  )}
                   {picks.map(({ lot: l, qty: n }) => (
                     <p key={l.id}>
                       <strong>
@@ -439,12 +657,26 @@ export function Stock({ s, busy, send }: Actions) {
                 </div>
               ))}
             <button disabled={busy || (!receive && (stale || !picks.length))}>
-              {mode === "Sale" ? "Record sale and charge" : "Record movement"}
+              {unpack
+                ? "Confirm unpacking"
+                : mode === "Sale"
+                  ? "Record sale and charge"
+                  : "Record movement"}
             </button>
           </form>
         </article>
       )}
       <article>
+        {!!low.length && (
+          <div className="notice">
+            <b>Low stock · unexpired units across batches</b>
+            {low.map((i) => (
+              <p key={JSON.stringify([i.name, i.unit])}>
+                {i.name} · {i.qty} {i.unit} available · reorder at {i.limit}
+              </p>
+            ))}
+          </div>
+        )}
         <h3>Stock by lot</h3>
         {lots.length > 0 && (
           <>
@@ -488,6 +720,7 @@ export function Stock({ s, busy, send }: Actions) {
                   {l.name} · {l.remaining} {l.unit}
                 </b>
                 <p>
+                  {packBreakdown(l) && <>{packBreakdown(l)} · </>}
                   Lot #{l.id} {l.batch}{" "}
                   {l.expiry && " · Expires " + displayDate(l.expiry)}{" "}
                   {l.remaining > 0 ? (
@@ -499,8 +732,23 @@ export function Stock({ s, busy, send }: Actions) {
                   )}
                 </p>
                 <p>
-                  Unit cost {pesos(l.cost)}{" "}
-                  {b.sales && l.price > 0 && " · Price " + pesos(l.price)}
+                  {l.pack && l.packCost != null && l.packSize
+                    ? pesos(l.packCost) +
+                      " per " +
+                      l.pack.toLowerCase() +
+                      " · " +
+                      new Intl.NumberFormat("en-PH", {
+                        style: "currency",
+                        currency: "PHP",
+                        maximumFractionDigits: 6,
+                      }).format(l.packCost / l.packSize / 100) +
+                      " per " +
+                      l.unit
+                    : "Unit cost " + pesos(l.cost)}{" "}
+                  {b.sales &&
+                    l.price > 0 &&
+                    " · Price " + pesos(l.price) + " per " + l.unit}
+                  {!!l.blisterSize && " · " + l.blisterSize + " per blister"}
                 </p>
               </div>
               {l.remaining > 0 && (
@@ -508,6 +756,12 @@ export function Stock({ s, busy, send }: Actions) {
                   {(expired
                     ? ["Discard"]
                     : [
+                        ...(s.staff &&
+                        b.packaging &&
+                        !l.pack &&
+                        packageName(l.unit)
+                          ? ["Unpack"]
+                          : []),
                         "Clinic use",
                         "Free issue",
                         "Discard",
@@ -549,6 +803,12 @@ function download(s: State) {
     ...(r.stockCost === undefined
       ? []
       : [
+          [
+            "Totals",
+            "Medicine gross profit",
+            "",
+            ((r.medicineProfit ?? 0) / 100).toFixed(2),
+          ],
           ["Totals", "Stock out at cost", "", (r.stockCost / 100).toFixed(2)],
           ["Totals", "Other expenses paid", "", (r.expenses! / 100).toFixed(2)],
           ["Totals", "Salaries paid", "", (r.salaries! / 100).toFixed(2)],
@@ -673,19 +933,35 @@ export function Reports({ s, send, busy }: Actions) {
                   </select>
                 </label>
               )}
-              <label>
-                Description
-                <input
+              {mode === "Salary" ? (
+                <label>
+                  Description
+                  <input
+                    name="description"
+                    required
+                    maxLength={150}
+                    placeholder="Pay period and reference"
+                  />
+                </label>
+              ) : (
+                <GuidedField
                   name="description"
-                  required
+                  label="Expense"
+                  prompt="Select an expense"
+                  options={[
+                    "Rent",
+                    "Electricity",
+                    "Water",
+                    "Internet",
+                    "Office supplies",
+                    "Cleaning",
+                    "Maintenance",
+                    "Transport",
+                  ]}
+                  custom="Expense description and reference"
                   maxLength={150}
-                  placeholder={
-                    mode === "Salary"
-                      ? "Pay period and reference"
-                      : "Rent, utilities, etc."
-                  }
                 />
-              </label>
+              )}
             </div>
             <p>
               {mode === "Expense"
@@ -795,6 +1071,7 @@ export function Reports({ s, send, busy }: Actions) {
                 ["Charges billed", r.billed],
                 ["Payments received", r.received],
                 ["Stock out at cost", r.stockCost],
+                ["Medicine gross profit", r.medicineProfit],
                 ["Other expenses paid", r.expenses],
                 ["Salaries paid", r.salaries],
               ].map(

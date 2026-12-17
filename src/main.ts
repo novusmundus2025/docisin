@@ -1,3 +1,4 @@
+import { readFile, writeFile, rename, rm } from "node:fs/promises";
 import { LiveClinic } from "./live";
 import {
   app,
@@ -6,6 +7,7 @@ import {
   dialog,
   session,
   powerMonitor,
+  safeStorage,
 } from "electron";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -32,14 +34,40 @@ else
               });
         },
       );
+      const pairedFile = join(app.getPath("userData"), "paired-clinics.bin");
       clinic = new LiveClinic(
         local,
         join(app.getPath("userData"), "docisin.db"),
+        {
+          async load() {
+            const bytes = await readFile(pairedFile);
+            return (await safeStorage.decryptStringAsync(bytes)).result;
+          },
+          async save(data) {
+            if (data === "[]") {
+              await rm(pairedFile, { force: true });
+              return;
+            }
+            if (!(await safeStorage.isAsyncEncryptionAvailable()))
+              throw Error("Device storage unavailable");
+            const bytes = await safeStorage.encryptStringAsync(data);
+            await writeFile(pairedFile + ".new", bytes, { mode: 0o600 });
+            await rename(pairedFile + ".new", pairedFile);
+          },
+        },
       );
-      session.defaultSession.setPermissionCheckHandler(() => false);
-      session.defaultSession.setPermissionRequestHandler((_, __, respond) =>
-        respond(false),
+      const localPage = pathToFileURL(file).href;
+      session.defaultSession.setPermissionCheckHandler((contents, permission, _, details) =>
+        permission === "media" && contents === win.webContents &&
+        contents.getURL() === localPage && details.mediaType === "video"
       );
+      session.defaultSession.setPermissionRequestHandler((contents, permission, respond, details) => {
+        const video = permission === "media" && contents === win.webContents &&
+          contents.getURL() === localPage && details.isMainFrame &&
+          details.requestingUrl === localPage && "mediaTypes" in details &&
+          details.mediaTypes?.length === 1 && details.mediaTypes[0] === "video";
+        respond(!!video);
+      });
       session.defaultSession.webRequest.onBeforeRequest(
         { urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
         (_, cb) => cb({ cancel: true }),

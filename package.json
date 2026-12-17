@@ -1,6 +1,6 @@
 {
   "name": "docisin",
-  "version": "0.5.1",
+  "version": "0.11.1",
   "private": true,
   "description": "Offline clinic management for Windows and macOS",
   "author": "DocIsIn",
@@ -12,12 +12,13 @@
     "pack": "npm run build && electron-builder --dir",
     "dist:mac": "npm run build && electron-builder --mac dmg",
     "dist:win": "npm run build && electron-builder --win nsis --x64",
-    "test:sharing": "npm run build && node --test tests/sharing.cjs && node tests/live-desktop.cjs",
+    "test:sharing": "npm run build && node --test --test-concurrency=1 tests/sharing.cjs tests/failover.cjs tests/android-qr.cjs tests/radio.cjs && node tests/live-desktop.cjs",
     "test:desktop": "npm run build && node tests/desktop.cjs",
     "dist:android": "bash android/build.sh"
   },
   "build": {
     "appId": "com.docisin.desktop",
+    "npmRebuild": false,
     "productName": "DocIsIn",
     "directories": {
       "output": "release"
@@ -26,7 +27,15 @@
       "build/*.js",
       "dist/**/*"
     ],
+    "asarUnpack": [
+      "node_modules/@serialport/bindings-cpp/prebuilds/**/*"
+    ],
     "mac": {
+      "extendInfo": {
+        "NSCameraUsageDescription": "Scan a QR code or barcode on a stock batch label.",
+        "NSBluetoothAlwaysUsageDescription": "Use the Bluetooth serial port selected for clinic sharing.",
+        "NSLocalNetworkUsageDescription": "Find or share a clinic on the private network."
+      },
       "category": "public.app-category.medical",
       "icon": "icons/docisin.icns"
     },
@@ -46,6 +55,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/sql.js": "^1.16.1",
+    "@zxing/library": "^0.23.0",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "lucide-react": "^1.92.0",
@@ -59,6 +69,9 @@
   },
   "dependencies": {
     "@node-rs/argon2": "2.2.2",
-    "node-forge": "1.4.5"
+    "@serialport/bindings-cpp": "^13.0.1",
+    "@serialport/stream": "^13.0.0",
+    "node-forge": "1.4.5",
+    "qrcode.react": "^4.2.0"
   }
 }

@@ -1,3 +1,4 @@
+import { balanceCost, packageName } from "./packaging";
 import { allocate, eligibleLots, pickKey } from "./expiry";
 import type { DatabaseSync } from "node:sqlite";
 import {
@@ -18,6 +19,8 @@ export const businessTables = [
   "lots",
   "movements",
   "outgoings",
+  "stock_packs",
+  "movement_values",
 ];
 export function migrateBusiness(db: DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS preferences(id INTEGER PRIMARY KEY CHECK(id=1),settings TEXT NOT NULL);
@@ -25,6 +28,8 @@ CREATE TABLE IF NOT EXISTS bill_details(charge INTEGER PRIMARY KEY REFERENCES le
 CREATE TABLE IF NOT EXISTS lots(id INTEGER PRIMARY KEY,name TEXT,unit TEXT,remaining INTEGER CHECK(remaining>=0),cost INTEGER,price INTEGER,expiry TEXT,batch TEXT);
 CREATE TABLE IF NOT EXISTS movements(id INTEGER PRIMARY KEY,lot INTEGER REFERENCES lots,kind TEXT,qty INTEGER,actor INTEGER REFERENCES users,pid INTEGER REFERENCES patients,charge INTEGER REFERENCES ledger,at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS outgoings(id INTEGER PRIMARY KEY,day TEXT,kind TEXT,amount INTEGER,description TEXT,staff INTEGER REFERENCES users,actor INTEGER REFERENCES users);
+CREATE TABLE IF NOT EXISTS stock_packs(lot INTEGER PRIMARY KEY REFERENCES lots,pack TEXT,packSize INTEGER NOT NULL,packCost INTEGER NOT NULL,blisterSize INTEGER,lowStock INTEGER,sourceLot INTEGER UNIQUE REFERENCES lots);
+CREATE TABLE IF NOT EXISTS movement_values(movement INTEGER PRIMARY KEY REFERENCES movements,value INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS entry_dates ON entries(at);
 CREATE INDEX IF NOT EXISTS ledger_dates ON ledger(at);
 CREATE INDEX IF NOT EXISTS movement_dates ON movements(at);
@@ -50,12 +55,15 @@ function settings(db: DatabaseSync): Business {
 }
 export function businessState(db: DatabaseSync, user: User) {
   const config = settings(db);
+  config.packaging = true;
   if (
     config.inventory &&
     user.roles.some((r) => ["Super Admin", "Doctor"].includes(r))
   )
     config.lots = db
-      .prepare("SELECT * FROM lots ORDER BY name,expiry,id")
+      .prepare(
+        "SELECT l.*,p.pack,p.packSize,p.packCost,p.blisterSize,p.lowStock FROM lots l LEFT JOIN stock_packs p ON p.lot=l.id WHERE NOT EXISTS(SELECT 1 FROM stock_packs x WHERE x.sourceLot=l.id) ORDER BY name,expiry,id",
+      )
       .all() as unknown as Lot[];
   return config;
 }
@@ -99,7 +107,24 @@ export function serviceCharge(
     entryId,
   );
 }
-export function manage(db: DatabaseSync, c: Command, user: User) {
+export function manage(
+  db: DatabaseSync,
+  c: Command,
+  user: User,
+  prescription = false,
+) {
+  if (c.action === "enableInventory") {
+    check(user.roles.includes("Super Admin"), "Access denied.");
+    const config = settings(db);
+    config.packaging = true;
+    check(!config.inventory, "Inventory is already active.");
+    db.prepare(
+      "INSERT OR REPLACE INTO preferences(id,settings) VALUES(1,?)",
+    ).run(
+      JSON.stringify({ ...config, inventory: true, sales: c.sales === true }),
+    );
+    return;
+  }
   const owner = user.roles.includes("Super Admin");
   if (c.action === "pricing") {
     check(owner, "Access denied.");
@@ -138,7 +163,10 @@ export function manage(db: DatabaseSync, c: Command, user: User) {
   }
   const { inventory, sales } = settings(db);
   check(
-    inventory && (owner || user.roles.includes("Doctor")),
+    inventory &&
+      (owner ||
+        user.roles.includes("Doctor") ||
+        (prescription && user.roles.includes("Cashier"))),
     "Inventory is unavailable.",
   );
   const qty = Number(c.qty);
@@ -147,32 +175,112 @@ export function manage(db: DatabaseSync, c: Command, user: User) {
     "Enter a whole quantity between 1 and 1,000,000.",
   );
   let lotId = Number(c.lot);
-  if (c.kind === "Receive") {
-    check(owner, "Only the Super Admin can receive stock.");
-    const cost = cents(c.cost, true),
-      price = cents(c.price || "0", true);
+  const unpack = c.kind === "Unpack";
+  if (c.kind === "Receive" || unpack) {
+    check(owner, "Only the Super Admin can receive or unpack stock.");
+    const old = unpack
+      ? db
+          .prepare(
+            `SELECT * FROM lots WHERE id=? AND remaining>0 AND NOT EXISTS(SELECT 1 FROM stock_packs WHERE lot=lots.id AND packSize>1)`,
+          )
+          .get(lotId)
+      : undefined;
+    if (unpack) {
+      check(
+        old && old.remaining === qty,
+        "Stock changed. Reopen the lot to unpack it.",
+      );
+      check(
+        !db
+          .prepare(
+            "SELECT 1 FROM medicine_orders WHERE product=? AND unit=? AND outcome IS NULL",
+          )
+          .get(old.name, old.unit),
+        "Resolve pending prescriptions for this unit before unpacking.",
+      );
+    }
+    const name = old ? String(old.name) : val(c.product, 90);
+    const unit = val(c.unit, 30);
+    const pack = old
+      ? packageName(String(old.unit)) || ""
+      : c.pack
+        ? val(c.pack, 30)
+        : "";
     check(
-      Number.isSafeInteger(qty * Math.max(cost, price)),
-      "This stock value is too large.",
+      !old ||
+        (pack && (!old.expiry || String(old.expiry) >= dayOf(new Date()))),
+      "Select an unexpired package lot to unpack.",
     );
+    check(
+      !pack || !["other", "individual units"].includes(pack.toLowerCase()),
+      "Choose a valid purchase unit.",
+    );
+    const size = pack ? Number(c.packSize) : 1;
+    check(
+      !pack ||
+        (Number.isInteger(size) &&
+          size >= 2 &&
+          size <= 1000000 &&
+          pack.toLowerCase() !== (packageName(unit) || unit.toLowerCase())),
+      "Enter at least two smaller units per package and use a different dispensing unit.",
+    );
+    const blister = c.blisterSize ? Number(c.blisterSize) : null;
+    check(
+      blister === null ||
+        (Number.isInteger(blister) &&
+          blister > 1 &&
+          blister < size &&
+          size % blister === 0 &&
+          pack.toLowerCase() !== "blister"),
+      "Blister size must divide evenly into the package.",
+    );
+    const limit =
+      c.lowStock == null || c.lowStock === "" ? null : Number(c.lowStock);
+    check(
+      limit === null ||
+        (Number.isSafeInteger(limit) && limit >= 0 && limit <= 1000000),
+      "Enter a whole low-stock level.",
+    );
+    const cost = old ? Number(old.cost) : cents(c.cost, true),
+      price = cents(c.price || "0", true);
+    const units = qty * size;
+    check(
+      units <= 1000000 &&
+        Number.isSafeInteger(qty * cost) &&
+        Number.isSafeInteger(units * price),
+      "Receive at most 1,000,000 dispensing units at a time and check the stock value.",
+    );
+    if (old) {
+      db.prepare("UPDATE lots SET remaining=0 WHERE id=?").run(old.id);
+      db.prepare(
+        "INSERT INTO movements(lot,kind,qty,actor) VALUES(?,'Unpack out',?,?)",
+      ).run(old.id, qty, user.id);
+    }
     lotId = Number(
       db
         .prepare(
           "INSERT INTO lots(name,unit,remaining,cost,price,expiry,batch) VALUES(?,?,?,?,?,?,?)",
         )
         .run(
-          val(c.product, 90),
-          val(c.unit, 30),
-          qty,
-          cost,
+          name,
+          unit,
+          units,
+          Math.round(cost / size),
           price,
-          c.expiry ? date(c.expiry) : "",
-          c.batch ? val(c.batch, 50) : "",
+          old ? old.expiry : c.expiry ? date(c.expiry) : "",
+          old ? old.batch : c.batch ? val(c.batch, 50) : "",
         ).lastInsertRowid,
     );
     db.prepare(
-      "INSERT INTO movements(lot,kind,qty,actor) VALUES(?,'Receive',?,?)",
-    ).run(lotId, qty, user.id);
+      "INSERT INTO stock_packs(lot,pack,packSize,packCost,blisterSize,lowStock,sourceLot) VALUES(?,?,?,?,?,?,?)",
+    ).run(lotId, pack, size, cost, blister, limit, old?.id ?? null);
+    const movement = db
+      .prepare("INSERT INTO movements(lot,kind,qty,actor) VALUES(?,?,?,?)")
+      .run(lotId, old ? "Unpack in" : "Receive", units, user.id);
+    db.prepare("INSERT INTO movement_values VALUES(?,?)").run(
+      movement.lastInsertRowid,
+      qty * cost,
+    );
     return;
   }
   const kind = String(c.kind);
@@ -193,7 +301,9 @@ export function manage(db: DatabaseSync, c: Command, user: User) {
     "This lot has expired.",
   );
   const matching = db
-    .prepare("SELECT * FROM lots WHERE name=? AND unit=? AND remaining>0")
+    .prepare(
+      "SELECT l.*,p.packSize,p.packCost FROM lots l LEFT JOIN stock_packs p ON p.lot=l.id WHERE name=? AND unit=? AND remaining>0",
+    )
     .all(lot.name, lot.unit) as unknown as Lot[];
   const picks = allocate(eligibleLots(matching, lot, kind, today), qty);
   check(picks.length, "Insufficient eligible stock. Check the available lots.");
@@ -222,7 +332,12 @@ export function manage(db: DatabaseSync, c: Command, user: User) {
       .prepare(
         "INSERT INTO ledger(pid,amount,description,actor) VALUES(?,?,?,?)",
       )
-      .run(pid, total, String(lot.name) + " × " + qty, user.id).lastInsertRowid;
+      .run(
+        pid,
+        total,
+        String(lot.name) + " × " + qty + " " + lot.unit,
+        user.id,
+      ).lastInsertRowid;
     db.prepare(
       "INSERT INTO bill_details(charge,category) VALUES(?,'Medicine sale')",
     ).run(charge);
@@ -233,8 +348,16 @@ export function manage(db: DatabaseSync, c: Command, user: User) {
   );
   for (const pick of picks) {
     deduct.run(pick.qty, pick.lot.id);
-    movement.run(pick.lot.id, kind, pick.qty, user.id, pid, charge);
+    const m = movement.run(pick.lot.id, kind, pick.qty, user.id, pid, charge);
+    const { remaining, packSize, packCost, cost } = pick.lot;
+    const value = (n: number) =>
+      balanceCost(n, packSize || 1, packCost ?? cost);
+    db.prepare("INSERT INTO movement_values VALUES(?,?)").run(
+      m.lastInsertRowid,
+      value(remaining) - value(remaining - pick.qty),
+    );
   }
+  return charge === null ? undefined : Number(charge);
 }
 
 export function rangeReport(
@@ -307,14 +430,25 @@ export function rangeReport(
   }
   if (owner) {
     report.stockCost = 0;
+    report.medicineProfit = 0;
     report.salaries = 0;
     report.expenses = 0;
     for (const row of db
       .prepare(
-        `SELECT l.name,l.unit,m.kind,sum(m.qty) qty,sum(m.qty*l.cost) cost FROM movements m JOIN lots l ON l.id=m.lot WHERE m.at>=? AND m.at<? GROUP BY m.kind,l.name,l.unit ORDER BY m.kind,l.name`,
+        `SELECT l.name,l.unit,m.kind,sum(m.qty) qty,sum(coalesce(v.value,m.qty*l.cost)) cost,sum(m.qty*l.price) revenue FROM movements m JOIN lots l ON l.id=m.lot LEFT JOIN movement_values v ON v.movement=m.id WHERE m.kind NOT IN ('Unpack in','Unpack out') AND m.at>=? AND m.at<? GROUP BY m.kind,l.name,l.unit ORDER BY m.kind,l.name`,
       )
       .all(...bounds)) {
       if (row.kind !== "Receive") report.stockCost += Number(row.cost);
+      if (row.kind === "Sale") {
+        const profit = Number(row.revenue) - Number(row.cost);
+        report.medicineProfit += profit;
+        add(
+          "Medicine gross profit",
+          row.name + " (" + row.unit + ")",
+          Number(row.qty),
+          profit,
+        );
+      }
       add(
         "Stock at cost",
         row.kind + " · " + row.name + " (" + row.unit + ")",
