@@ -1,3 +1,4 @@
+import { GuidedField } from "./GuidedField";
 import { useState, useRef, useEffect } from "react";
 import { Printer, ArrowLeft } from "lucide-react";
 import {
@@ -38,7 +39,9 @@ function Sheet({
     receipt = d.type === "Payment receipt",
     rx = d.type === "Prescription",
     cert = d.type === "Certificate",
-    doctor = d.credentials;
+    doctor = d.credentials,
+    signer = receipt ? d.attendingDoctor : d.author,
+    qualification = doctor?.qualification.trim();
   const ref =
     {
       Statement: "SOA",
@@ -135,20 +138,28 @@ function Sheet({
             <div>Prepared by {d.author}</div>
           </>
         ) : rx ? (
-          <>
-            <div className="rx">
-              <span>℞</span>
-              <strong>
-                {data.Medication} {data.Strength}
-              </strong>
+          (d.rxItems || [data]).map((data, index) => (
+            <div key={index} className="rx-item">
+              <div className="rx">
+                <span>{d.rxItems ? index + 1 + "." : "℞"}</span>
+                <strong>
+                  {data.Medication} {data.Strength}
+                </strong>
+              </div>
+              <div className="rx-directions">
+                {[data.Dose, data.Route, data.Frequency, data.Duration]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </div>
+              <div>{data.Instructions}</div>
+              {data.Quantity && (
+                <div className="paper-field">
+                  <b>Prescribed quantity · {data.Quantity}</b>
+                  <div>{data.Supply}</div>
+                </div>
+              )}
             </div>
-            <div className="rx-directions">
-              {[data.Dose, data.Route, data.Frequency, data.Duration]
-                .filter(Boolean)
-                .join(" · ")}
-            </div>
-            <div>{data.Instructions}</div>
-          </>
+          ))
         ) : cert ? (
           <>
             <div className="purpose">Purpose · {data.Purpose}</div>
@@ -174,10 +185,16 @@ function Sheet({
         <div className="signer">
           <div className="ink-space" />
           <div className="sign-label">Doctor’s signature</div>
-          {doctor && (
+          {doctor && signer && (
             <>
               <strong>
-                {[d.author, doctor.qualification].filter(Boolean).join(", ")}
+                {[
+                  signer,
+                  qualification?.toLowerCase() !==
+                    signer.trim().toLowerCase() && qualification,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
               </strong>
               <div>{doctor.specialty}</div>
               <div>
@@ -317,9 +334,14 @@ async function imageData(file: File) {
     image.close();
   }
 }
-export function BrandingSettings({ s, busy, send }: Props) {
+export function BrandingSettings({
+  s,
+  busy,
+  send,
+  addDoctor,
+}: Props & { addDoctor: () => void }) {
   const [b, change] = useState(s.branding!),
-    [type, select] = useState<DocumentType>("Payment receipt"),
+    [type, select] = useState<DocumentType>("Prescription"),
     [gray, mono] = useState(false),
     [error, fail] = useState(""),
     [saved, mark] = useState(false),
@@ -352,9 +374,12 @@ export function BrandingSettings({ s, busy, send }: Props) {
     }
   }
   const doctors = s.staff!.filter((u) => u.roles.includes("Doctor"));
-  const [id, pick] = useState(doctors[0]?.id);
-  const doctor = doctors.find((d) => d.id === id);
-  const cred = b.doctors[id] || emptyCredentials;
+  const [selected, pick] = useState<number>();
+  const doctor =
+    doctors.find((d) => d.id === selected) ??
+    doctors.find((d) => !d.disabled) ??
+    doctors[0];
+  const cred = (doctor && b.doctors[doctor.id]) || emptyCredentials;
   const t = b.templates[type];
   function update(patch: Partial<Branding>) {
     mark(false);
@@ -372,7 +397,8 @@ export function BrandingSettings({ s, busy, send }: Props) {
     id: 1,
     at,
     author: financial ? "Sample Cashier" : doctor?.name || "Sample Doctor",
-    credentials: financial ? undefined : cred,
+    attendingDoctor: type === "Payment receipt" ? doctor?.name : undefined,
+    credentials: type === "Statement" || !doctor ? undefined : cred,
     data:
       type === "Prescription"
         ? {
@@ -407,6 +433,106 @@ export function BrandingSettings({ s, busy, send }: Props) {
           mark(await send({ action: "branding", branding: b }));
         }}
       >
+        <article>
+          <h3>Doctor credentials</h3>
+          {doctor ? (
+            <>
+              <p>
+                These details appear below the signature line on new
+                prescriptions, certificates, referrals and payment receipts.
+                Receipts use the attending doctor when identifiable. The cashier
+                appears separately.
+              </p>
+              <label>
+                Doctor
+                <select
+                  value={doctor.id}
+                  onChange={(e) => pick(Number(e.target.value))}
+                >
+                  {doctors.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} · @{d.username}
+                      {d.disabled ? " (suspended)" : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {Object.entries({
+                qualification: "Credentials after name (e.g. MD)",
+                specialty: "Specialization",
+                prc: "PRC license number",
+                ptr: "PTR number",
+              }).map(([k, label]) =>
+                k === "specialty" ? (
+                  <GuidedField
+                    key={doctor.id + "-specialty"}
+                    name="specialty"
+                    label={label}
+                    initial={cred.specialty}
+                    prompt="Select a specialty (optional)"
+                    required={false}
+                    options={[
+                      "General Practice",
+                      "Family Medicine",
+                      "Internal Medicine",
+                      "Pediatrics",
+                      "Obstetrics and Gynecology",
+                      "General Surgery",
+                      "Dermatology",
+                      "Ophthalmology",
+                      "Psychiatry",
+                    ]}
+                    custom="Enter the doctor's specialty"
+                    maxLength={120}
+                    onValue={(specialty) =>
+                      update({
+                        doctors: {
+                          ...b.doctors,
+                          [doctor.id]: { ...cred, specialty },
+                        },
+                      })
+                    }
+                  />
+                ) : (
+                  <label key={k}>
+                    {label}
+                    <input
+                      name={k}
+                      placeholder={
+                        k === "qualification"
+                          ? "MD – the name is added automatically"
+                          : k === "prc"
+                            ? "Enter PRC license number"
+                            : "Enter PTR number"
+                      }
+                      value={cred[k as keyof typeof cred]}
+                      maxLength={["prc", "ptr"].includes(k) ? 50 : 120}
+                      onChange={(e) =>
+                        update({
+                          doctors: {
+                            ...b.doctors,
+                            [doctor.id]: { ...cred, [k]: e.target.value },
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                ),
+              )}
+            </>
+          ) : (
+            <>
+              <p>
+                No staff account has the Doctor role. Add a doctor to enter
+                their qualifications, specialization, PRC license number and PTR
+                number.
+              </p>
+              <button type="button" disabled={busy} onClick={addDoctor}>
+                Add doctor
+              </button>
+            </>
+          )}
+        </article>
         <article>
           <h3>Clinic letterhead</h3>
           <p>
@@ -496,6 +622,20 @@ export function BrandingSettings({ s, busy, send }: Props) {
               {label}
               <input
                 name={key}
+                placeholder={
+                  (
+                    {
+                      name: "Name shown on the letterhead",
+                      registered: "Registered business name",
+                      address: "Street, barangay, city and province",
+                      contact: "Area code and phone number",
+                      email: "clinic@example.com",
+                      website: "https://example.com",
+                      header: "Clinic hours or department",
+                      footer: "Closing note or contact details",
+                    } as Record<string, string>
+                  )[key]
+                }
                 required={key === "name"}
                 value={b[key as keyof Branding] as string}
                 maxLength={key === "name" ? 120 : 240}
@@ -504,48 +644,6 @@ export function BrandingSettings({ s, busy, send }: Props) {
             </label>
           ))}
         </article>
-        {doctor && (
-          <article>
-            <h3>Doctor credentials</h3>
-            <p>
-              Printed below the signature line on the doctor’s clinical
-              documents.
-            </p>
-            <label>
-              Doctor
-              <select value={id} onChange={(e) => pick(Number(e.target.value))}>
-                {doctors.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} · @{d.username}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {Object.entries({
-              qualification: "Credentials after name",
-              specialty: "Specialization",
-              prc: "PRC license number",
-              ptr: "PTR number",
-            }).map(([k, label]) => (
-              <label key={k}>
-                {label}
-                <input
-                  name={k}
-                  value={cred[k as keyof typeof cred]}
-                  maxLength={["prc", "ptr"].includes(k) ? 50 : 120}
-                  onChange={(e) =>
-                    update({
-                      doctors: {
-                        ...b.doctors,
-                        [id]: { ...cred, [k]: e.target.value },
-                      },
-                    })
-                  }
-                />
-              </label>
-            ))}
-          </article>
-        )}
         <div className="brand-save">
           {saved && <p role="status">Branding saved.</p>}
           <button disabled={loading || busy}>Save branding</button>

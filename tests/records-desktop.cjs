@@ -32,13 +32,14 @@ async function run() {
       await fill("username", "lara");
       await fill("password", "fictional test password");
       await click("Sign in");
+      await click("Not now");
       const assert = require("node:assert/strict");
       await click("Branding");
       await fill("address", "123 Sample Street, Manila");
       await fill("contact", "(02) 0000 0000");
       await fill("qualification", "MD");
       await fill("prc", "SAMPLE");
-      await fill("specialty", "Family Medicine");
+      await w.locator("[name=specialty]").selectOption("Family Medicine");
       const art = await w.evaluate(() =>
         ["SFC", "SAMPLE"].map((text, i) => {
           const c = document.createElement("canvas");
@@ -153,7 +154,7 @@ async function run() {
       await fill("Assessment", "Example assessment");
       await fill("Plan", "Example plan");
       await fill("due", "2027-01-12");
-      await fill("details", "Review results");
+      await w.locator("[name=details]").selectOption("Review results");
       await wait("Draft saved locally");
       await click("Save draft");
       await w.getByRole("button", { name: /Consult ·/ }).click();
@@ -164,6 +165,10 @@ async function run() {
         .waitFor();
       await shot("timeline");
       await click("Prescription");
+      await fill("rxQty", "10");
+      await w.locator("[name=rxUnit]").selectOption("tablet");
+      for (const name of ["Route", "Frequency", "Duration", "Instructions"])
+        await w.locator("select[name=" + name + "]").selectOption("Other");
       for (const n of [
         "Medication",
         "Strength",
@@ -222,7 +227,7 @@ async function run() {
       await click("Save");
       await click("Payment");
       await fill("amount", "200");
-      await fill("description", "Cash");
+      await w.locator("[name=paymentMethod]").selectOption("Cash");
       await click("Save");
       await wait("₱300.00");
       await shot("billing");
@@ -255,6 +260,7 @@ async function run() {
       await click("Patients");
       await click("Open chart");
       await click("Certificate");
+      await w.locator("[name=Purpose]").selectOption("Other");
       await fill("Purpose", "Work attendance documentation");
       await fill(
         "Statement",
@@ -293,14 +299,14 @@ async function run() {
       await click("Inventory");
       await click("Receive stock");
       await fill("product", "Sample");
-      await fill("unit", "box");
+      await w.locator("[name=unit]").selectOption("box");
       await fill("qty", "10");
       await fill("cost", "5");
       await fill("price", "20");
       await click("Record movement");
       await click("Receive stock");
       await fill("product", "Sample");
-      await fill("unit", "box");
+      await w.locator("[name=unit]").selectOption("box");
       await fill("qty", "1");
       await fill("cost", "5");
       await fill("price", "20");
@@ -340,6 +346,20 @@ async function run() {
       await wait("₱200.00");
       await wait("₱10.00");
       await shot("report-stock");
+      await click("Inventory");
+      await click("Unpack");
+      await w.locator("[name=unit]").selectOption("tablet");
+      await fill("packSize", "100");
+      await fill("blisterSize", "10");
+      await fill("price", "2");
+      await w.getByLabel(/I verified the package size/).check();
+      await click("Confirm unpacking");
+      await w.getByText("Sample · 900 tablet", { exact: true }).waitFor();
+      await click("Clinic use");
+      await w.getByLabel("Quantity in").selectOption({ label: "Blister × 10" });
+      await fill("qty", "2");
+      await click("Record movement");
+      await w.getByText("Sample · 880 tablet", { exact: true }).waitFor();
       const db = new (require("node:sqlite").DatabaseSync)(
         path.join(profile, "docisin.db"),
       );

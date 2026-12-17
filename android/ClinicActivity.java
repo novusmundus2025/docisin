@@ -23,6 +23,19 @@ import javax.crypto.spec.*;
 public final class ClinicActivity extends Activity {
     private WebView view;
     private LocalLink network;
+    private ClinicScanner scanner;
+    private PermissionRequest batchCamera;
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(request,permissions,grants);
+        if(request==74 && batchCamera!=null){
+            PermissionRequest r=batchCamera;batchCamera=null;
+            if(grants.length>0 && grants[0]==0 && (ORIGIN+"index.html").equals(view.getUrl()))
+                r.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            else r.deny();
+        }
+        if(request==73)network.paired();
+        if(request==72)scanner.permission(grants.length>0&&grants[0]==0);
+    }
     private WebView printView;
     private volatile ValueCallback<Uri[]> picker;
     private static final int PICK_ART = 41;
@@ -85,6 +98,7 @@ public final class ClinicActivity extends Activity {
         setContentView(container);
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setBlockNetworkLoads(true);
@@ -108,6 +122,18 @@ public final class ClinicActivity extends Activity {
             }
         });
         view.setWebChromeClient(new WebChromeClient(){
+            @Override public void onPermissionRequest(PermissionRequest r){
+                String[] resources=r.getResources();
+                if(!(ORIGIN+"index.html").equals(view.getUrl()) ||
+                    !ORIGIN.equals(r.getOrigin().toString().replaceFirst("/$","")+"/") ||
+                    batchCamera!=null || scanner.active() || resources.length!=1 ||
+                    !PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resources[0])){r.deny();return;}
+                if(checkSelfPermission(android.Manifest.permission.CAMERA)==0)r.grant(resources);
+                else{batchCamera=r;requestPermissions(new String[]{android.Manifest.permission.CAMERA},74);}
+            }
+            @Override public void onPermissionRequestCanceled(PermissionRequest r){
+                if(batchCamera==r)batchCamera=null;
+            }
             @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> callback,FileChooserParams params){
                 if(picker!=null || !Arrays.asList(params.getAcceptTypes()).contains("image/png") ||
                    !Arrays.asList(params.getAcceptTypes()).contains("image/jpeg") || params.getAcceptTypes().length!=2) return false;
@@ -120,7 +146,7 @@ public final class ClinicActivity extends Activity {
                 return true;
             }
         });
-        network=new LocalLink(view);
+        scanner=new ClinicScanner(this,view);network=new LocalLink(view,scanner);
         view.addJavascriptInterface(network,"LocalLink");
         view.addJavascriptInterface(new ClinicPrinter(),"ClinicPrinter");
         view.addJavascriptInterface(new Vault(new File(getNoBackupFilesDir(),"clinic.bin")), "Vault");
@@ -129,7 +155,7 @@ public final class ClinicActivity extends Activity {
     @Override protected void onDestroy() {
         if(picker!=null){picker.onReceiveValue(null);picker=null;}
         if(printView!=null)printView.destroy();
-        network.close();
+        scanner.close();network.close();
         view.removeJavascriptInterface("LocalLink");
         view.removeJavascriptInterface("ClinicPrinter");
         view.removeJavascriptInterface("Vault");

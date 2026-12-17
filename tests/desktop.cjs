@@ -34,6 +34,7 @@ async function run(first) {
       await fill("username", "demo");
       await fill("password", pass);
       await click("Sign in");
+      await click("Not now");
       if (first) {
         await click("Walk-in");
         await fill("firstName", "Test");

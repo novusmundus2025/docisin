@@ -67,8 +67,34 @@ async function test() {
       await fill("username", "demo");
       await fill("password", "fictionaltest");
       await tap("Sign in");
+      await tap("Not now");
     };
     await login();
+    await tap("Inventory");
+    await w.getByLabel("Allow medicine sales").check();
+    await tap("Enable inventory");
+    await tap("Receive stock");
+    await w.getByLabel("Receive as").selectOption("Box");
+    await w.locator("[name=unit]").selectOption("tablet");
+    for (const [field, value] of Object.entries({
+      product: "Demo medicine",
+      packSize: "100",
+      blisterSize: "10",
+      cost: "500",
+      price: "8",
+      qty: "10",
+      lowStock: "985",
+    }))
+      await fill(field, value);
+    await check("receive-box");
+    await tap("Record movement");
+    await w.getByText("Demo medicine · 1000 tablet", { exact: true }).waitFor();
+    await tap("Clinic use");
+    await fill("qty", "15");
+    await tap("Record movement");
+    await w.getByText(/9 boxes × 100 .*85 loose/).waitFor();
+    await w.getByText(/985 tablet available · reorder at 985/).waitFor();
+    await check("piece-balance");
     await tap("Branding");
     await w
       .locator(".upload-row input")
@@ -124,13 +150,30 @@ async function test() {
     await check("phone-entry");
     await w.setViewportSize({ width: 800, height: 1210 });
     await tap("Save");
+    await tap("Prescription");
+    await w.locator("[name=rxUnit]").selectOption("Other");
+    await fill("rxUnit", "sample unit");
+    await w.locator("[name=Route]").selectOption("Other");
+    await w.locator("[name=Route]").scrollIntoViewIfNeeded();
+    await w.locator("[name=Instructions]").scrollIntoViewIfNeeded();
+    await check("prescription-fields");
+    await w.setViewportSize({ width: 360, height: 740 });
+    await w.locator("[name=Route]").scrollIntoViewIfNeeded();
+    assert.ok(
+      await w
+        .locator(".dialog-body")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    );
+    await check("prescription-phone");
+    await w.setViewportSize({ width: 800, height: 1210 });
+    await tap("Close");
     await tap("Walk-in");
     await tap("Add to queue");
     await tap("Start");
     await tap("Consult");
     await fill("Assessment", "Sample");
     await fill("Plan", "Sample plan");
-    await fill("details", "Review results");
+    await w.locator("[name=details]").selectOption("Review results");
     await fill("due", "2027-02-02");
     await tap("Sign and finish visit");
     await w.getByText(/Sample plan/).waitFor();
@@ -176,6 +219,7 @@ async function test() {
     await w.getByText("No documents recorded yet.").waitFor();
     await check("phone-chart");
     await tap("Certificate");
+    await w.locator("[name=Purpose]").selectOption("Other");
     await fill("Purpose", "Sample");
     await fill("Statement", "Sample statement");
     await tap("Save");

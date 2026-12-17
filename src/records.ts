@@ -1,3 +1,4 @@
+import { migrateDispensing, orders, prescribe, dispense } from "./dispensing";
 import { DatabaseSync } from "node:sqlite";
 import {
   State,
@@ -8,6 +9,7 @@ import {
   Task,
   Charge,
   forms,
+  rxField,
   demographics,
   sexOptions,
 } from "./shared";
@@ -83,6 +85,7 @@ CREATE INDEX IF NOT EXISTS entries_patient ON entries(pid);`);
     }
   }
   migrateBusiness(db);
+  migrateDispensing(db);
   db.exec("COMMIT");
 }
 export function quick(db: DatabaseSync, c: Command) {
@@ -165,6 +168,7 @@ export class Records {
       }
     }
     if (billing) state.business = businessState(db, user);
+    orders(db, state, user);
     if (billing)
       state.charges = db
         .prepare(
@@ -178,7 +182,7 @@ export class Records {
     const doctor = has("Doctor"),
       clinical = doctor || has("Nurse"),
       schedule = clinical || has("Super Admin", "Admin", "Secretary");
-    if (["pricing", "stock", "outgoing"].includes(c.action))
+    if (["enableInventory", "pricing", "stock", "outgoing"].includes(c.action))
       return manage(db, c, user);
     const pid = Number(c.pid || 0),
       visit = c.visit === "standalone" ? 0 : Number(c.visit || 0);
@@ -233,6 +237,7 @@ export class Records {
       return;
     }
     check(patient, "Select a registered patient.");
+    if (c.action === "dispense") return dispense(db, c, user);
     if (c.action === "chart") {
       this.selected = pid;
       return;
@@ -356,6 +361,20 @@ export class Records {
       "Access denied.",
     );
     const data = fields(forms[kind], c);
+    const extra: Command[] = [];
+    if (kind === "Prescription" && c.additionalMedicines !== undefined) {
+      check(Array.isArray(c.additionalMedicines), "Check prescription items.");
+      for (const item of c.additionalMedicines) {
+        check(
+          item && typeof item === "object" && !Array.isArray(item),
+          "Check prescription items.",
+        );
+        const next = fields(forms.Prescription, item);
+        for (const [key, value] of Object.entries(next))
+          data[rxField(key, extra.length + 2)] = value;
+        extra.push(item);
+      }
+    }
     if (kind === "Consultation") {
       check(
         v?.doctor === user.id && v?.status === "In consultation",
@@ -439,6 +458,19 @@ export class Records {
     }
     check(Object.values(data).some(Boolean), "Enter at least one value.");
     const saved = add(kind, data);
+    if (kind === "Prescription") {
+      [c, ...extra].forEach((item, i) =>
+        prescribe(
+          db,
+          Number(saved.lastInsertRowid),
+          pid,
+          item,
+          user,
+          fields(forms.Prescription, item),
+          i + 1,
+        ),
+      );
+    }
     if (c.bill) {
       const category =
         kind === "Certificate"

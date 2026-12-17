@@ -66,6 +66,25 @@ export class Clinic {
     this.sessionUser();
     return this.state();
   }
+  emergencyKey() {
+    const user = this.sessionUser();
+    if (!user) return;
+    const scope = JSON.stringify([user.id, user.roles.slice().sort()]);
+    this.db.exec(
+      "CREATE TABLE IF NOT EXISTS emergency_keys(scope TEXT PRIMARY KEY,secret TEXT NOT NULL)",
+    );
+    const get = this.db.prepare(
+      "SELECT secret FROM emergency_keys WHERE scope=?",
+    );
+    const row = get.get(scope);
+    if (row) return String(row.secret);
+    this.db
+      .prepare(
+        "INSERT OR IGNORE INTO emergency_keys VALUES(?,lower(hex(randomblob(32))))",
+      )
+      .run(scope);
+    return String(get.get(scope)!.secret);
+  }
   logSharing(event: string) {
     check(this.sessionUser()?.roles.includes("Super Admin"), "Access denied.");
     this.db
@@ -92,6 +111,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS bookings ON visits(doctor,day,time) WHERE time
 CREATE TABLE IF NOT EXISTS suspended(id INTEGER PRIMARY KEY REFERENCES users);
 CREATE TABLE IF NOT EXISTS audit(at TEXT DEFAULT CURRENT_TIMESTAMP,actor INTEGER,action TEXT);
 CREATE INDEX IF NOT EXISTS audit_time ON audit(at);
+CREATE TABLE IF NOT EXISTS quick_logins(uid INTEGER REFERENCES users(id) ON DELETE CASCADE,device TEXT,salt TEXT,digest BLOB,PRIMARY KEY(uid,device));
 CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(id), failures INTEGER NOT NULL, until INTEGER NOT NULL);`);
     this.records = new Records(this.db);
     installPrinting(this.db);
@@ -206,7 +226,9 @@ CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(
                   (document.reprint ? " reprint" : "")
                 : "") +
               (report ? " " + report.from + " to " + report.to : "") +
-              (["entry", "stock", "outgoing", "ledger"].includes(c.action) &&
+              (["entry", "stock", "outgoing", "ledger", "dispense"].includes(
+                c.action,
+              ) &&
               typeof c.kind === "string" &&
               /^[A-Za-z -]{1,30}$/.test(c.kind)
                 ? " " + c.kind + (c.draft ? " draft" : "")
@@ -328,11 +350,33 @@ CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(
         new Date(end).toLocaleString() +
         ".";
       check(until <= now, locked(until));
+      const pin = c.pinProof !== undefined;
+      if (pin || c.setProof !== undefined) {
+        check(
+          typeof c.quickId === "string" &&
+            /^[a-f0-9-]{36}$/.test(c.quickId) &&
+            typeof (pin ? c.pinProof : c.setProof) === "string" &&
+            /^[a-f0-9]{64}$/.test(String(pin ? c.pinProof : c.setProof)),
+          "Invalid quick login.",
+        );
+      }
+      const account = pin
+        ? this.db
+            .prepare(
+              "SELECT salt,digest FROM quick_logins WHERE uid=? AND device=?",
+            )
+            .get(row?.id ?? null, String(c.quickId))
+        : row;
       const key = hash(
-        String(c.password).slice(0, 257),
-        String(row?.salt ?? prefix + "00000000000000000000000000000000"),
+        String(pin ? c.pinProof : c.password).slice(0, 257),
+        String(account?.salt ?? prefix + "00000000000000000000000000000000"),
       );
-      if (!row || !timingSafeEqual(key, row.digest as Uint8Array)) {
+      if (
+        !row ||
+        !account ||
+        (pin && row.temporary) ||
+        !timingSafeEqual(key, account.digest as Uint8Array)
+      ) {
         const failed = until > 0 ? 1 : Number(row?.failures ?? 0) + 1;
         const end = failed >= 5 ? now + lockDuration : 0;
         if (row)
@@ -344,11 +388,23 @@ CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(
           .run(row?.id ?? null, end ? "account_locked" : "login_failed");
         this.db.exec("COMMIT");
         throw new InputError(
-          end ? locked(end) : "Incorrect username or password.",
+          end
+            ? locked(end)
+            : pin
+              ? "Incorrect PIN or unrecognized device. Use your password to reset."
+              : "Incorrect username or password.",
         );
       }
       this.db.prepare("DELETE FROM login_limits WHERE id=?").run(row.id);
-      if (!String(row.salt).startsWith(prefix)) {
+      if (!pin && !row.temporary) {
+        if (c.clearPins === true)
+          this.db.prepare("DELETE FROM quick_logins WHERE uid=?").run(row.id);
+        else if (c.setProof !== undefined)
+          this.db
+            .prepare("INSERT OR REPLACE INTO quick_logins VALUES(?,?,?,?)")
+            .run(row.id, String(c.quickId), ...credentials(String(c.setProof)));
+      }
+      if (!pin && !String(row.salt).startsWith(prefix)) {
         this.db
           .prepare("UPDATE users SET salt=?,digest=? WHERE id=?")
           .run(...credentials(String(c.password)), row.id);
@@ -434,7 +490,7 @@ CREATE TABLE IF NOT EXISTS login_limits(id INTEGER PRIMARY KEY REFERENCES users(
       this.db
         .prepare("UPDATE users SET salt=?,digest=?,temporary=1 WHERE id=?")
         .run(...credentials(password(c.password)), Number(c.id));
-      this.db.prepare("DELETE FROM login_limits WHERE id=?").run(Number(c.id));
+      this.db.prepare("DELETE FROM quick_logins WHERE uid=?").run(Number(c.id));
       return;
     }
     if (!["visit", "advance"].includes(c.action))

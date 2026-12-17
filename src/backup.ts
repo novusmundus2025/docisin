@@ -24,8 +24,9 @@ const tables = [
   "audit",
   ...businessTables,
   ...printTables,
+  "medicine_orders",
 ];
-const magic = Buffer.from("DocIsIn-3");
+const magic = Buffer.from("DocIsIn-6");
 function key(password: string, salt: Buffer) {
   if (
     typeof password !== "string" ||
@@ -68,7 +69,11 @@ export function loadBackup(db: DatabaseSync, path: string, password: string) {
   const header = bytes.subarray(0, magic.length);
   const legacy = header.equals(Buffer.from("DocIsIn-1"));
   const v2 = header.equals(Buffer.from("DocIsIn-2"));
-  if (!legacy && !v2 && !header.equals(magic)) throw Error("Invalid file");
+  const v3 = header.equals(Buffer.from("DocIsIn-3"));
+  const v4 = header.equals(Buffer.from("DocIsIn-4"));
+  const v5 = header.equals(Buffer.from("DocIsIn-5"));
+  if (!legacy && !v2 && !v3 && !v4 && !v5 && !header.equals(magic))
+    throw Error("Invalid file");
   const pos = magic.length;
   const cipher = createDecipheriv(
     "aes-256-gcm",
@@ -84,6 +89,17 @@ export function loadBackup(db: DatabaseSync, path: string, password: string) {
     (_, v) => (typeof v?.blob === "string" ? Buffer.from(v.blob, "base64") : v),
   );
   for (const name of tables) {
+    if (
+      !header.equals(magic) &&
+      (name === "stock_packs" || name === "movement_values")
+    )
+      continue;
+    if (
+      (legacy || v2 || v3) &&
+      name === "medicine_orders" &&
+      !Object.hasOwn(data, name)
+    )
+      continue;
     if ((legacy || v2) && printTables.includes(name)) continue;
     if (legacy && businessTables.includes(name) && !Object.hasOwn(data, name))
       continue;
@@ -101,9 +117,11 @@ export function loadBackup(db: DatabaseSync, path: string, password: string) {
     for (const row of data[name])
       insert.run(
         ...columns.map((col) =>
-          col === "first_name" || col === "family_name"
-            ? (row[col] ?? null)
-            : row[col],
+          name === "medicine_orders" && col === "line" && v4
+            ? 1
+            : col === "first_name" || col === "family_name"
+              ? (row[col] ?? null)
+              : row[col],
         ),
       );
   }

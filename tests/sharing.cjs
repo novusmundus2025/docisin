@@ -106,3 +106,21 @@ test("mutual TLS, two-way updates, login isolation, conflict rejection, account 
   assert.equal((await remote({ action: "leave" })).state.clinic, "");
   assert.equal((await local({ action: "hostStop" })).state.live.mode, "local");
 });
+
+test("automatic discovery accepts a local clinic announcement without joining", async (t) => {
+  const { nearby } = require("../build/discovery");
+  const ip = Object.values(require("node:os").networkInterfaces())
+    .flat()
+    .find((v) => v && !v.internal && privateIP(v.address))?.address;
+  assert.ok(ip);
+  const socket = require("node:dgram").createSocket("udp4");
+  t.after(() => socket.close());
+  const found = nearby();
+  await new Promise((r) => setTimeout(r, 100));
+  socket.send("DOCISIN1 Sample test clinic", 47832, ip);
+  assert.ok(
+    (await found).some(
+      (item) => item.ip === ip && item.name === "Sample test clinic",
+    ),
+  );
+});

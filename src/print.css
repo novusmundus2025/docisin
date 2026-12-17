@@ -207,6 +207,14 @@
 .paper-meta {
   break-inside: avoid;
 }
+.rx-item {
+  break-inside: avoid;
+}
+.rx-item + .rx-item {
+  border-top: 1px solid #d3dedd;
+  margin-top: 1em;
+  padding-top: 0.65em;
+}
 .rx {
   display: flex;
   gap: 12px;

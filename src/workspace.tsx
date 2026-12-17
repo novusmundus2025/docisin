@@ -1,3 +1,6 @@
+import { NavLinks } from "./NavLinks";
+import { GuidedField, PaymentFields, prompts } from "./GuidedField";
+import { MedicineFields, MedicineCard, EnableInventory } from "./Medicines";
 import { Radio } from "lucide-react";
 import { Sharing } from "./Sharing";
 import { BrandingSettings, DocumentPreview, PrintCenter } from "./PrintViews";
@@ -238,6 +241,28 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
         (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
         "draft",
     };
+    if (modal === "Prescription" && !s.medicines)
+      return fail("Update the host to 0.9.0 before prescribing.");
+    if (modal === "Prescription") {
+      const fields = [
+        ...forms.Prescription,
+        "rxLot",
+        "rxUnit",
+        "rxQty",
+        "rxPlan",
+      ];
+      const rows = f
+        .getAll("Medication")
+        .map((_, i) =>
+          Object.fromEntries(fields.map((k) => [k, f.getAll(k)[i]])),
+        );
+      Object.assign(c, rows[0]);
+      if (rows.length > 1) {
+        if (!s.multiRx)
+          return fail("Update the host to save several medicines together.");
+        c.additionalMedicines = rows.slice(1);
+      }
+    }
     if (modal === "Edit patient") c.previous = originalPatient.current;
     if (modal === "Walk-in") {
       c.day = localDate();
@@ -277,7 +302,7 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
     ["Billing", Wallet, s.charges],
     ["Print Center", Printer, s.items || s.charges],
     ["Reports", ChartColumn, s.staff || doctor],
-    ["Inventory", Boxes, s.business?.lots],
+    ["Inventory", Boxes, s.staff || s.business?.lots],
     ["Services", SlidersHorizontal, s.staff],
     ["Branding", Stamp, s.staff],
     ["Staff", Users, s.staff],
@@ -509,9 +534,9 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
   ];
   return (
     <section className="desk">
-      <nav aria-label="Clinic navigation">
+      <nav className="workspaceNav" aria-label="Clinic navigation">
         <Brand />
-        <div className="nav-items">
+        <NavLinks>
           {tabs.map(
             ([key, Icon, ok]) =>
               ok && (
@@ -528,14 +553,14 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                 </button>
               ),
           )}
-        </div>
+        </NavLinks>
         <footer>
           <div>
             <b>{user.name}</b>
             <p>{user.roles.join(", ")}</p>
           </div>
           <button
-            aria-label="Sign out"
+            aria-label="Sign out" title="Sign out"
             onClick={() => send({ action: "logout" })}
           >
             <LogOut />
@@ -545,7 +570,26 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
       <main>
         <header>
           <div>
-            <small>{s.clinic}</small>
+            <div className="clinic-heading">
+              <small>{s.clinic}</small>
+              <button
+                className="plain switch-clinic"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "Sign out and choose another clinic? Unsaved changes will be lost." +
+                        (s.live?.mode === "hosting"
+                          ? " This computer will keep hosting."
+                          : ""),
+                    )
+                  )
+                    void send({ action: "switchClinic" });
+                }}
+              >
+                Switch clinic
+              </button>
+            </div>
             <h2>
               {chartMode ? p.name : page === "Staff" ? "Clinic staff" : page}
             </h2>
@@ -557,6 +601,15 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
             )}
           </div>
           <div className="row">
+            {page === "Schedule" &&
+              s.staff &&
+              !window.tablet &&
+              s.live?.mode !== "joined" && (
+                <button className="plain" onClick={() => nav("Live sharing")}>
+                  <Radio />
+                  Device code
+                </button>
+              )}
             {page === "Staff" && (
               <>
                 {add("Add staff")}
@@ -578,10 +631,19 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
           </div>
         </header>
         {s.live && s.live.mode !== "local" && page !== "Live sharing" && (
-          <div className="live-status">
+          <div className={"live-status " + (s.live.route || "")}>
             <Radio size={17} />
-            {s.live.mode === "hosting" ? "Hosting" : "Live"} · {s.live.ip} ·
-            Refreshes every 2 seconds
+            {s.live.mode === "hosting"
+              ? "Hosting · " + s.live.ip
+              : s.live.route === "bluetooth"
+                ? "Bluetooth · " + s.clinic
+                : "Wi-Fi / LAN · " + s.live.ip}
+            {s.live.backup && s.live.route !== "bluetooth"
+              ? " · Bluetooth backup ready"
+              : ""}
+            {s.live.route === "bluetooth" && s.live.backup
+              ? " · Checking for Wi-Fi"
+              : ""}
           </div>
         )}
         {page === "Schedule" && s.business?.lots && (
@@ -590,6 +652,41 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
             today={today}
             open={() => nav("Inventory")}
           />
+        )}
+        {s.live?.storageError && (
+          <p role="alert">Emergency notes are unavailable on this device.</p>
+        )}
+        {!!s.live?.notes?.length && (
+          <details className="emergency">
+            <summary>
+              {s.live.notes.length} local{" "}
+              {s.live.notes.length === 1 ? "note" : "notes"} to review
+            </summary>
+            <p>
+              Check each note against the host before entering anything. Nothing
+              here is posted automatically.
+            </p>
+            {s.live.notes.map((n) => (
+              <div key={n.at}>
+                <small>{new Date(n.at).toLocaleString()}</small>
+                <p className="saved-note">{n.text}</p>
+                <button
+                  className="plain"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "Remove this reviewed note from this device?",
+                      )
+                    )
+                      void send({ action: "dismissNote", at: n.at });
+                  }}
+                >
+                  Mark reviewed and remove
+                </button>
+              </div>
+            ))}
+          </details>
         )}
         {page === "Live sharing" && s.live && (
           <Sharing live={s.live} busy={busy} send={send} />
@@ -708,6 +805,33 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
             </div>
             {queue(scheduled)}
           </>
+        )}
+        {billing && s.medicines?.some((r) => !r.outcome) && (
+          <article>
+            <h3>Medicines awaiting a decision</h3>
+            {patients
+              .filter((x) =>
+                s.medicines!.some((r) => r.pid === x.id && !r.outcome),
+              )
+              .map((x) => (
+                <div key={x.id} className="line">
+                  <div>
+                    <b>{x.name}</b>
+                    <p>
+                      {code(x.id)} ·{" "}
+                      {
+                        s.medicines!.filter((r) => r.pid === x.id && !r.outcome)
+                          .length
+                      }{" "}
+                      pending
+                    </p>
+                  </div>
+                  <button onClick={() => chart(x.id, "Billing")}>
+                    View medicines
+                  </button>
+                </div>
+              ))}
+          </article>
         )}
         {(page === "Patients" || billing) && (
           <>
@@ -848,6 +972,23 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
             {section === "Visits" && queue(mine)}
             {section === "Requests" &&
               taskList(tasks.filter((t) => t.pid === p.id))}
+            {section === "Billing" &&
+              s.medicines?.some((r) => r.pid === p.id) && (
+                <article>
+                  <h3>Prescribed medicines</h3>
+                  {s.medicines
+                    .filter((r) => r.pid === p.id)
+                    .map((r) => (
+                      <MedicineCard
+                        key={r.id + "-" + r.line}
+                        order={r}
+                        s={s}
+                        busy={busy}
+                        send={send}
+                      />
+                    ))}
+                </article>
+              )}
             {section === "Billing" && (
               <article>
                 <header>
@@ -944,6 +1085,18 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                             {!!i.id && print("Print", "entry", i.id)}
                           </div>
                         </header>
+                        {i.kind === "Prescription" &&
+                          s.medicines
+                            ?.filter((r) => r.id === i.id)
+                            .map((r) => (
+                              <MedicineCard
+                                key={r.id + "-" + r.line}
+                                order={r}
+                                s={s}
+                                busy={busy}
+                                send={send}
+                              />
+                            ))}
                         {Object.entries(i.data)
                           .filter(([k, v]) => k !== "file" && v)
                           .map(([k, v]) => (
@@ -999,7 +1152,12 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
           </>
         )}
         {page === "Branding" && s.staff && (
-          <BrandingSettings s={s} busy={busy} send={send} />
+          <BrandingSettings
+            addDoctor={() => show("Add staff")}
+            s={s}
+            busy={busy}
+            send={send}
+          />
         )}
         {page === "Staff" && (
           <article>
@@ -1060,6 +1218,9 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
         {page === "Reports" && <Reports s={s} busy={busy} send={send} />}
         {page === "Services" && s.staff && (
           <Services s={s} busy={busy} send={send} />
+        )}
+        {page === "Inventory" && s.staff && !s.business?.inventory && (
+          <EnableInventory s={s} send={send} busy={busy} />
         )}
         {page === "Inventory" && s.business?.lots && (
           <Stock s={s} busy={busy} send={send} />
@@ -1145,7 +1306,11 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                           ))}
                         </select>
                       ) : (
-                        <input name={n} defaultValue={patient(pid)?.info[n]} />
+                        <input
+                          name={n}
+                          placeholder={prompts[n]}
+                          defaultValue={patient(pid)?.info[n]}
+                        />
                       )}
                     </label>
                   ))}
@@ -1226,7 +1391,13 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                   <div className="row">
                     {roles.map((r) => (
                       <label className="check" key={r}>
-                        <input type="checkbox" name="role" value={r} />
+                        <input
+                          type="checkbox"
+                          name="role"
+                          value={r}
+                          defaultChecked={page === "Branding" && r === "Doctor"}
+                          required={page === "Branding" && r === "Doctor"}
+                        />
                         {r}
                       </label>
                     ))}
@@ -1255,16 +1426,14 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                     Amount (₱)
                     <input
                       name="amount"
+                      placeholder="0.00"
                       type="number"
                       min=".01"
                       step=".01"
                       required
                     />
                   </label>
-                  <label>
-                    Payment method and reference
-                    <input name="description" required />
-                  </label>
+                  <PaymentFields />
                 </>
               )}
               {["Missed", "Cancelled"].includes(modal) && (
@@ -1323,9 +1492,12 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                 </p>
               )}
               {modal === "Prescription" && (
+                <MedicineFields business={s.business!} multi={!!s.multiRx} />
+              )}
+              {modal === "Prescription" && (
                 <p className="notice">Allergies and reactions · {allergy}</p>
               )}
-              {entry && (
+              {entry && modal !== "Prescription" && (
                 <div
                   className={
                     ["Consultation", "History", "Correction"].includes(modal)
@@ -1333,28 +1505,73 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                       : "pair"
                   }
                 >
-                  {forms[modal].map((n) => (
-                    <label key={n}>
-                      {n}
-                      {[
-                        "Consultation",
-                        "History",
-                        "Correction",
-                        "Lab result",
-                        "Document",
-                        "Certificate",
-                      ].includes(modal) ? (
-                        <textarea
-                          name={n}
-                          defaultValue={
-                            modal === "Consultation" ? draft?.data[n] : ""
-                          }
-                        />
-                      ) : (
-                        <input name={n} />
-                      )}
-                    </label>
-                  ))}
+                  {forms[modal].map((n) =>
+                    n === "Purpose" ? (
+                      <GuidedField
+                        key={n}
+                        name={n}
+                        label="Purpose"
+                        prompt="Select a purpose"
+                        options={[
+                          "Work attendance",
+                          "School attendance",
+                          "Return to work",
+                          "Return to school",
+                          "Travel",
+                          "Insurance",
+                        ]}
+                        custom="Describe the purpose of the certificate"
+                      />
+                    ) : n === "Outcome" ? (
+                      <GuidedField
+                        key={n}
+                        name={n}
+                        label="Outcome"
+                        prompt="Select a contact outcome"
+                        options={[
+                          "Reached patient",
+                          "No answer",
+                          "Left a message",
+                          "Rescheduled",
+                          "Declined follow-up",
+                        ]}
+                        custom="Describe the contact outcome"
+                      />
+                    ) : (
+                      <label key={n}>
+                        {n}
+                        {[
+                          "Consultation",
+                          "History",
+                          "Correction",
+                          "Lab result",
+                          "Document",
+                          "Certificate",
+                        ].includes(modal) ? (
+                          <textarea
+                            name={n}
+                            placeholder={
+                              n === "Reason"
+                                ? "Why this record needs correction"
+                                : prompts[n]
+                            }
+                            defaultValue={
+                              modal === "Consultation" ? draft?.data[n] : ""
+                            }
+                          />
+                        ) : (
+                          <input
+                            name={n}
+                            placeholder={
+                              n === "Reason"
+                                ? "Reason for referral and question to address"
+                                : prompts[n]
+                            }
+                          />
+                        )}
+                      </label>
+                    ),
+                  )}
                 </div>
               )}
               {entry && clinicalService[modal] && (
@@ -1383,16 +1600,48 @@ export function Workspace({ s, busy, error, fail, send }: Props) {
                       defaultValue={draft?.data.due}
                     />
                   </label>
-                  <label>
-                    {modal === "Lab" ? "Test requested" : "Follow-up reason"}
-                    <input name="details" defaultValue={draft?.data.details} />
-                  </label>
+                  {modal === "Lab" ? (
+                    <GuidedField
+                      name="details"
+                      label="Test requested"
+                      prompt="Select a test"
+                      options={[
+                        "Complete blood count",
+                        "Urinalysis",
+                        "Fasting blood glucose",
+                        "Lipid profile",
+                        "HbA1c",
+                      ]}
+                      custom="Enter the full test request"
+                      multiline
+                    />
+                  ) : (
+                    <GuidedField
+                      name="details"
+                      label="Follow-up reason"
+                      prompt="Select a reason"
+                      options={[
+                        "Review results",
+                        "Medication review",
+                        "Monitor progress",
+                        "Repeat examination",
+                        "Post-procedure check",
+                      ]}
+                      custom="Enter follow-up reason and details"
+                      required={modal !== "Consultation"}
+                      initial={draft?.data.details}
+                    />
+                  )}
                 </>
               )}
               {modal === "Review" && (
                 <label>
                   Review outcome and next steps
-                  <textarea name="outcome" required />
+                  <textarea
+                    name="outcome"
+                    placeholder="Findings, action taken and next steps"
+                    required
+                  />
                 </label>
               )}
             </div>
